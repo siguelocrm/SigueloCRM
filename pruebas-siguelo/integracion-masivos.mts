@@ -242,6 +242,7 @@ limites.envioMs = 90_000;
 paso('si WhatsApp no responde, el envío no se traba: vuelve a la fila y sale después');
 
 // ---------- A cada persona de un grupo de WhatsApp (mensaje privado) ----------
+linea.user = { id: '59171111111:5@s.whatsapp.net', lid: '111111111111111:5@lid' };
 linea.grupos = {
   'g1@g.us': [
     { id: '59171111111@s.whatsapp.net' }, // este mismo número: no
@@ -260,6 +261,7 @@ linea.activa = false;
 await assert.rejects(armarDestinatarios(empresa, L1, { origen: 'miembros', grupos: [{ id: 'g1@g.us', nombre: 'Papás' }] }), /no está conectado/);
 linea.activa = true;
 linea.grupos = {};
+linea.user = undefined;
 paso('a cada persona de un grupo: mensaje privado (sin tu número, sin repetir, con los mismos filtros)');
 
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);

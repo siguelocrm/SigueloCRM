@@ -6,8 +6,8 @@ let n = 0;
 const sock = (lineaId) => ({
   // ID interno de WhatsApp (LID) → número real que WhatsApp conoce (linea.lidPn = { '2786…': '5917…' }).
   signalRepository: { lidMapping: { async getPNForLID(lid) { const pn = (linea.lidPn || {})[String(lid).split('@')[0]]; return pn ? `${pn}@s.whatsapp.net` : null; } } },
-  // Este número y sus grupos (linea.grupos = { 'id@g.us': [participantes] }).
-  user: { id: '59171111111:5@s.whatsapp.net', lid: '111111111111111:5@lid' },
+  // Este número (linea.user, solo si la prueba lo pone) y sus grupos (linea.grupos = { 'id@g.us': [participantes] }).
+  get user() { return linea.user; },
   async groupMetadata(jid) { return { participants: (linea.grupos || {})[jid] || [] }; },
   async onWhatsApp(jid) {
     return (linea.sinWhatsapp || []).includes(String(jid).split('@')[0]) ? [] : [{ jid, exists: true }];
