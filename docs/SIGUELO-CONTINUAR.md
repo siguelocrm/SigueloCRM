@@ -272,6 +272,10 @@ npm test
   800 ms) y los números de las pestañas se recuentan cada 8 s como mucho. "Hoy" usa `misEsperando`. Sin la sección 48
   (PGRST202) funciona como antes (`modoAntiguo`, recarga juntada cada 3 s). Lista estilo WhatsApp Web (`formatoFechaLista`).
   Pruebas: `probar-sql.mjs` (sección 48) y `npm run banco` → `?vista=bandeja`.
+- **Versión de WhatsApp Web** (`versionVigente` en whatsapp/conexion.ts): desde el 1/12/2026 WhatsApp rechaza con 405
+  (sin QR ni código, y todas las líneas se caen) la versión que publica Baileys (`fetchLatestBaileysVersion`,
+  2.3000.1043857760). Ahora se pide la de `web.whatsapp.com/sw.js` (`fetchLatestWaWebVersion`), guardada 1 h; con un 405 se
+  vuelve a preguntar; si no se puede, la de Baileys. Prueba: `integracion-version.mts`.
 - **ID interno de WhatsApp (LID)** (`whatsapp/destino.ts`, sección 53): si un mensaje llega con `@lid` y no se sabe el
   número real, `contacto_telefono` queda con el LID (14-15 dígitos). Antes todos los envíos armaban `LID@s.whatsapp.net`
   (un número que no existe): WhatsApp aceptaba y no llegaba (y los masivos decían "no tiene WhatsApp"). Ahora todos los

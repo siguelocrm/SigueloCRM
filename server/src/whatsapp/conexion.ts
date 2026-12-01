@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, proto } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, proto } from '@whiskeysockets/baileys';
 import type { WASocket } from '@whiskeysockets/baileys';
 import type { Boom } from '@hapi/boom';
 import qrcode from 'qrcode';
@@ -16,6 +16,24 @@ import { useAuthStateSeguro } from './auth-state.js';
 // este freno se reintentaría para siempre, cada vez más rápido de lo que
 // conviene). Se resetea apenas la conexión abre bien.
 const intentosReconexion = new Map<string, number>();
+
+// La versión de WhatsApp Web con la que se conecta (SígueloCRM). Primero la que WhatsApp Web usa hoy
+// (web.whatsapp.com/sw.js); si no se puede saber, la que publica Baileys; si tampoco, la que trae
+// Baileys. Se guarda 1 hora; si WhatsApp rechaza la versión (405), se vuelve a preguntar.
+let versionGuardada: { version: [number, number, number]; hasta: number } | null = null;
+export const olvidarVersion = () => { versionGuardada = null; };
+export async function versionVigente(): Promise<[number, number, number] | undefined> {
+  if (versionGuardada && versionGuardada.hasta > Date.now()) return versionGuardada.version;
+  const web = await fetchLatestWaWebVersion({}).catch(() => null);
+  if (web?.isLatest && Array.isArray(web.version)) {
+    versionGuardada = { version: web.version as [number, number, number], hasta: Date.now() + 60 * 60_000 };
+    console.log(`WhatsApp Web: versión ${web.version.join('.')} (la de hoy).`);
+    return versionGuardada.version;
+  }
+  console.error('WhatsApp Web: no se pudo saber la versión de hoy; se usa la de Baileys.', (web as { error?: { message?: string } } | null)?.error?.message ?? '');
+  const b = await fetchLatestBaileysVersion().catch(() => null);
+  return b?.version as [number, number, number] | undefined;
+}
 const MAX_INTENTOS_RECONEXION = 5;
 const ESPERA_BASE_MS = 3000;
 const ESPERA_MAXIMA_MS = 60000;
@@ -62,10 +80,9 @@ export async function iniciarConexion(lineaId: string): Promise<WASocket> {
   const { state, saveCreds } = await useAuthStateSeguro(carpetaAuth(lineaId));
   // La versión de WhatsApp Web que trae Baileys por defecto se queda vieja y
   // WhatsApp empieza a rechazar el vínculo ("No se pudo conectar") aunque el
-  // QR escanee bien. Pedimos la vigente; si falla la consulta usamos la default.
-  const version = await fetchLatestBaileysVersion()
-    .then((r) => r.version)
-    .catch(() => undefined);
+  // QR escanee bien. SígueloCRM: desde el 1/12/2026 WhatsApp rechaza (error 405, sin QR ni código) la
+  // versión publicada por Baileys (2.3000.1043857760): se le pregunta a WhatsApp Web la suya.
+  const version = await versionVigente();
   cerrarSocket(obtenerSesion(lineaId)?.sock);
   const sock = makeWASocket({
     auth: state,
@@ -114,6 +131,8 @@ export async function iniciarConexion(lineaId: string): Promise<WASocket> {
 
     if (connection === 'close') {
       const codigo = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
+      // WhatsApp rechazó la versión de WhatsApp Web (405): la próxima conexión vuelve a preguntar cuál es la de hoy.
+      if (codigo === 405) olvidarVersion();
       // Una línea que nunca llegó a vincularse y cuyo QR venció (408) no se
       // reconecta sola: cada reintento generaba un QR nuevo cada pocos segundos
       // y el que el cliente escaneaba ya pertenecía a un socket muerto, así que
