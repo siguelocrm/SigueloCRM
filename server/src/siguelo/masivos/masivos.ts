@@ -157,8 +157,13 @@ export async function interesesComunes(empresaId: string): Promise<{ texto: stri
 
 // ---------- El envío ----------
 
-type EstadoLinea = { proximo: number; erroresSeguidos: number };
-const lineas = new Map<string, EstadoLinea>();
+// Cada masivo lleva su propio ritmo (su pausa al azar), así varios masivos del mismo número avanzan a
+// la vez (por ejemplo, uno a las personas y otro a los grupos). Para cuidar el número, entre dos
+// mensajes masivos del mismo número siempre pasan al menos unos segundos: nunca salen juntos.
+type Ritmo = { proximo: number; erroresSeguidos: number };
+const ritmos = new Map<string, Ritmo>(); // por masivo
+const ultimoDeLinea = new Map<string, number>(); // último mensaje masivo de cada número
+export const ritmoMasivos = { separacionMs: 15_000 };
 const azar = (m: Pick<MasivoRow, 'pausa_min_seg' | 'pausa_max_seg'>) => {
   const min = Math.min(m.pausa_min_seg, m.pausa_max_seg);
   const max = Math.max(m.pausa_min_seg, m.pausa_max_seg);
@@ -222,13 +227,15 @@ async function chatDe(lineaId: string, telefono: string, nombre: string | null):
   return data?.id ?? null;
 }
 
-// Cuántos salieron hoy desde este número, sumando todos sus masivos.
-async function enviadosHoy(m: MasivoRow, ahora: number): Promise<number> {
+// Cuántos salieron hoy desde este número, sumando todos sus masivos. Los mensajes a personas y las
+// publicaciones en grupos se cuentan aparte: un masivo a grupos no le quita cupo al de personas.
+async function enviadosHoy(m: MasivoRow, ahora: number, aGrupos: boolean): Promise<number> {
   const desde = new Date(inicioDelDia(ahora, { ...franjaDe(m), desde: '00:00' })).toISOString();
   const { data: suyos } = await db.from('siguelo_masivos').select('id').eq('linea_id', m.linea_id).gte('actualizado_en', new Date(ahora - 3 * 24 * 60 * MIN).toISOString());
   const ids = [...new Set([m.id, ...(suyos || []).map((x) => x.id)])];
-  const { count } = await db.from('siguelo_masivo_envios').select('id', { count: 'exact', head: true }).in('masivo_id', ids).eq('estado', 'enviado').gte('enviado_en', desde);
-  return count ?? 0;
+  const contar = () => db.from('siguelo_masivo_envios').select('id', { count: 'exact', head: true }).in('masivo_id', ids).eq('estado', 'enviado').gte('enviado_en', desde);
+  const [{ count: todos }, { count: grupos }] = await Promise.all([contar(), contar().like('telefono', '%@g.us')]);
+  return aGrupos ? (grupos ?? 0) : (todos ?? 0) - (grupos ?? 0);
 }
 
 async function actualizarMasivo(m: MasivoRow, cambios: Partial<MasivoRow>): Promise<void> {
@@ -240,11 +247,12 @@ async function cerrarEnvio(e: MasivoEnvioRow, cambios: Partial<MasivoEnvioRow>):
   await db.from('siguelo_masivo_envios').update(cambios).eq('id', e.id);
 }
 
-// Un envío de un masivo (como mucho uno por número en cada vuelta).
+// Un envío de un masivo (cada masivo a su ritmo; entre dos mensajes del mismo número, una separación).
 async function enviarUno(m: MasivoRow, ahora: number): Promise<void> {
-  const est = lineas.get(m.linea_id) ?? { proximo: ahora + 5_000 + Math.random() * 10_000, erroresSeguidos: 0 };
-  lineas.set(m.linea_id, est);
+  const est = ritmos.get(m.id) ?? { proximo: ahora + 5_000 + Math.random() * 10_000, erroresSeguidos: 0 };
+  ritmos.set(m.id, est);
   if (ahora < est.proximo) return;
+  if (ahora < (ultimoDeLinea.get(m.linea_id) ?? 0) + ritmoMasivos.separacionMs) return;
 
   if (!enFranja(ahora, franjaDe(m))) {
     if (m.motivo !== 'fuera') await actualizarMasivo(m, { motivo: 'fuera' });
@@ -255,20 +263,20 @@ async function enviarUno(m: MasivoRow, ahora: number): Promise<void> {
     if (m.motivo !== 'desconectado') await actualizarMasivo(m, { motivo: 'desconectado' });
     return;
   }
-  if ((await enviadosHoy(m, ahora)) >= m.maximo_diario) {
-    if (m.motivo !== 'tope') await actualizarMasivo(m, { motivo: 'tope' });
-    return;
-  }
-
   const { data: siguiente } = await db.from('siguelo_masivo_envios').select('*').eq('masivo_id', m.id).eq('estado', 'pendiente').order('orden').limit(1).maybeSingle();
   if (!siguiente) {
     const { count } = await db.from('siguelo_masivo_envios').select('id', { count: 'exact', head: true }).eq('masivo_id', m.id).eq('estado', 'enviando');
     if (!count) await actualizarMasivo(m, { estado: 'terminado', motivo: null, terminado_en: new Date().toISOString() });
     return;
   }
+  if ((await enviadosHoy(m, ahora, esGrupo(siguiente.telefono))) >= m.maximo_diario) {
+    if (m.motivo !== 'tope') await actualizarMasivo(m, { motivo: 'tope' });
+    return;
+  }
   // Lo reclama: si otra vuelta ya lo tomó, no hace nada.
   const { data: reclamado } = await db.from('siguelo_masivo_envios').update({ estado: 'enviando' }).eq('id', siguiente.id).eq('estado', 'pendiente').select('id');
   if (!reclamado?.length) return;
+  ultimoDeLinea.set(m.linea_id, Date.now());
   if (m.estado !== 'enviando' || m.motivo) await actualizarMasivo(m, { estado: 'enviando', motivo: null });
 
   // Un grupo de WhatsApp: se publica tal cual (sin {nombre}, sin adaptar, sin crear contacto ni chat).
@@ -345,7 +353,6 @@ async function enviarUno(m: MasivoRow, ahora: number): Promise<void> {
   est.proximo = Date.now() + azar(m);
 }
 
-// Una vuelta: cada número manda como mucho un mensaje (el masivo más antiguo primero).
 // Para empezar (o seguir) un envío al momento, sin esperar la vuelta de cada minuto.
 let despertar: () => void = () => undefined;
 export const alDespertarMasivos = (fn: () => void) => {
@@ -364,14 +371,13 @@ export async function procesarMasivos(): Promise<boolean> {
     .order('creado_en')
     .limit(100);
   if (error || !data?.length) return false;
-  const usadas = new Set<string>();
   const bloqueadas = await cuentasBloqueadas();
-  for (const m of data) {
+  // Varios masivos del mismo número avanzan a la vez: primero el que lleva más tiempo esperando su turno.
+  const turno = (m: MasivoRow) => ritmos.get(m.id)?.proximo ?? 0;
+  for (const m of [...data].sort((a, b) => turno(a) - turno(b))) {
     if (bloqueadas.has(m.empresa_id)) continue; // cuenta en pausa o vencida: el envío espera
     // Programado sin lista todavía: se arma ahora, con todos los que correspondan en este momento.
     if (m.armado_en === null && !(await armar(m))) continue;
-    if (usadas.has(m.linea_id)) continue;
-    usadas.add(m.linea_id);
     await enviarUno(m, ahora);
   }
   return true;
@@ -414,4 +420,7 @@ export async function reanudarAlArrancar(): Promise<void> {
 }
 
 // Para las pruebas.
-export const _reiniciarRitmo = () => lineas.clear();
+export const _reiniciarRitmo = () => {
+  ritmos.clear();
+  ultimoDeLinea.clear();
+};

@@ -268,6 +268,38 @@ paso('si WhatsApp no responde, el envío no se traba: vuelve a la fila y sale de
 }
 paso('cambiar un envío en marcha: el mensaje y el ritmo nuevos valen desde el próximo; lo enviado no cambia');
 
+// ---------- Dos masivos del mismo número a la vez: uno a personas y otro a grupos ----------
+{
+  _reiniciarRitmo();
+  enviados.length = 0;
+  const personas = [1, 2, 3, 4].map((n) => ({ telefono: `5917000120${n}`, nombre: `Cliente ${n}`, contacto_id: null }));
+  const grupos = ['120363000000000011@g.us', '120363000000000012@g.us'].map((g) => ({ telefono: g, nombre: 'Grupo: Papás', contacto_id: null }));
+  const mp = await crear('A los que escribieron', personas, { textos: ['Hola {nombre} 👋'], maximo: 1000 });
+  // Hoy este número ya mandó muchos mensajes a personas y 1 publicación en un grupo: el máximo del masivo a
+  // grupos (3) cuenta solo las publicaciones en grupos, así que salen los 2.
+  const mg = await crear('A los grupos', grupos, { textos: ['Aviso para el grupo 📣'], maximo: 3 });
+  const nuestros = new Set([...personas, ...grupos].map((d) => d.telefono));
+  const salidas: { t: number; jid: string }[] = [];
+  for (let i = 0; i < 80; i++) {
+    const antes = enviados.length;
+    await procesarMasivos();
+    const nuevos = enviados.slice(antes).filter((e) => nuestros.has(e.jid.replace('@s.whatsapp.net', '')));
+    assert.ok(nuevos.length <= 1, 'nunca salen dos mensajes juntos desde el mismo número');
+    for (const e of nuevos) salidas.push({ t: reloj.ahora, jid: e.jid });
+    avanzar(5_000);
+  }
+  const aGrupo = salidas.filter((x) => x.jid.endsWith('@g.us'));
+  const aPersona = salidas.filter((x) => !x.jid.endsWith('@g.us'));
+  assert.equal(aPersona.length, 4, 'les llegó a todas las personas');
+  assert.equal(aGrupo.length, 2, 'se publicó en los 2 grupos (el masivo a personas no le quitó cupo)');
+  assert.ok(aGrupo[0].t < aPersona[aPersona.length - 1].t && aPersona[0].t < aGrupo[aGrupo.length - 1].t, 'los dos avanzan a la vez: no espera a que termine el otro');
+  for (let i = 1; i < salidas.length; i++) assert.ok(salidas[i].t - salidas[i - 1].t >= 15_000, 'entre dos mensajes del mismo número pasan al menos 15 s');
+  assert.equal((await masivo(mp)).estado, 'terminado');
+  assert.equal((await masivo(mg)).estado, 'terminado');
+  enviados.length = 0;
+}
+paso('dos masivos del mismo número a la vez (personas y grupos): avanzan juntos, sin mensajes juntos y con cupos aparte');
+
 // ---------- A cada persona de un grupo de WhatsApp (mensaje privado) ----------
 linea.user = { id: '59171111111:5@s.whatsapp.net', lid: '111111111111111:5@lid' };
 linea.grupos = {

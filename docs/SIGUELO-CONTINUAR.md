@@ -278,6 +278,10 @@ npm test
 - **Masivo a cada persona de un grupo** (origen `miembros`, `miembrosDeGrupos` en masivos.ts): un mensaje privado a cada
   participante de los grupos elegidos (`groupMetadata`), sin este número; usa `phoneNumber` si viene, si no el LID. Los filtros
   de siempre aplican; no se publica en el grupo. La pantalla avisa del riesgo (gente a la que quizás nunca le escribiste).
+- **Varios masivos del mismo número a la vez** (`procesarMasivos`/`enviarUno` en masivos.ts): cada masivo tiene su propio
+  ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
+  así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día
+  (`enviadosHoy`) cuenta aparte los mensajes a personas y las publicaciones en grupos (`@g.us`). Prueba en `integracion-masivos.mts`.
 - **Código R**: si respondes un código que ya se respondió o no existe, te lo dice (antes, silencio). El encargado que escribe
   desde un chat guardado con LID se reconoce por su número real (`telefonoReal` en lector.ts, con `jidDestino`).
 - **Versión de WhatsApp Web** (`versionVigente` en whatsapp/conexion.ts): desde el 1/12/2026 WhatsApp rechaza con 405

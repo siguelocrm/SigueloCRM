@@ -85,7 +85,7 @@ export default function EditarMasivo({ m, onCerrar, onGuardado }: { m: MasivoEdi
         {campo('Hasta las', <input type="time" value={hasta} onChange={(e) => setHasta(e.target.value)} className={claseCampo} style={estiloCampo} />)}
         {campo('Pausa mínima (s)', <input type="number" min={20} max={3600} value={pausaMin} onChange={(e) => setPausaMin(Number(e.target.value))} className={claseCampo} style={estiloCampo} />)}
         {campo('Pausa máxima (s)', <input type="number" min={20} max={3600} value={pausaMax} onChange={(e) => setPausaMax(Number(e.target.value))} className={claseCampo} style={estiloCampo} />)}
-        {campo('Máximo por día', <input type="number" min={1} max={1000} value={maximo} onChange={(e) => setMaximo(Number(e.target.value))} className={claseCampo} style={estiloCampo} />, 'Suma todos los masivos de este número.')}
+        {campo('Máximo por día', <input type="number" min={1} max={1000} value={maximo} onChange={(e) => setMaximo(Number(e.target.value))} className={claseCampo} style={estiloCampo} />, 'Suma los masivos de este número (las publicaciones en grupos se cuentan aparte).')}
       </div>
       <label className="flex items-start gap-2 text-[12.5px] cursor-pointer" style={{ color: TEXTO_SECUNDARIO }}>
         <input type="checkbox" className="mt-0.5" checked={adaptar} onChange={(e) => setAdaptar(e.target.checked)} />
