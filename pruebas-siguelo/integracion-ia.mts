@@ -2,7 +2,7 @@
 // falso y una OpenAI falsa que contesta según la conversación.
 import assert from 'node:assert/strict';
 import { pg, reloj, prepararBase, db } from './mock-db.mjs';
-import { enviados } from './mock-sesiones.mjs';
+import { enviados, linea as whatsappFalso } from './mock-sesiones.mjs';
 import { redirigidos } from './hooks.mjs';
 
 // Nunca contra el Supabase real: si la redirección fallara, esto apunta a ninguna parte.
@@ -577,6 +577,42 @@ await leerPendientes(await config());
 await salida();
 assert.equal(enviados.filter((e) => e.jid.startsWith('59170000039')).at(-1)?.texto, 'Sí, aceptamos tarjeta y QR 😊');
 paso('te pregunta por WhatsApp con un código; tu respuesta le llega al cliente y la aprende para responderle a los demás');
+
+// ---------- El código que ya se respondió (o que no existe): te lo dice, no se queda callado ----------
+await escribe(dueno.conv, `R${codigo} Sí, también hay parqueo para motos`);
+avanzar(MIN);
+await leerPendientes(await config());
+await salida();
+assert.match(enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)!.texto, new RegExp(`R${codigo} ya estaba respondida.*Pía`), 'te avisa que ya estaba respondida');
+await escribe(dueno.conv, 'R99999 hola');
+avanzar(MIN);
+await leerPendientes(await config());
+await salida();
+assert.match(enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)!.texto, /No encuentro la pregunta R99999/);
+paso('si respondes un código que ya se respondió (o que no existe), te lo dice');
+
+// ---------- El encargado escribe desde el ID interno de WhatsApp (LID): igual se lo reconoce ----------
+const { olvidarDestinos } = await import(new URL('../server/src/whatsapp/destino.ts', import.meta.url).href);
+olvidarDestinos();
+whatsappFalso.lidPn = { '278683399024999': '59179999999' };
+const encargadoLid = await chat(L1, '278683399024999', 'Encargado');
+const nicolas = await chat(L1, '59170000045', 'Nico');
+await escribe(nicolas.conv, '¿Tienen clases de robótica?');
+avanzar(MIN);
+responder = () => ({ resumen: 'Pregunta robótica', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Pregunta por robótica', aviso: 'pregunta' });
+await leerPendientes(await config());
+await salida();
+const codNico = /R(\d+) tu respuesta/.exec(enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)!.texto)?.[1];
+assert.ok(codNico);
+await escribe(encargadoLid.conv, `R${codNico} Sí, los sábados a las 10`);
+avanzar(MIN);
+responder = () => ({ respuesta: '¡Justo me confirmaron! Sí, hay robótica los sábados a las 10 🤖' });
+await leerPendientes(await config());
+await salida();
+assert.equal(enviados.filter((e) => e.jid.startsWith('59170000045')).at(-1)?.texto, '¡Justo me confirmaron! Sí, hay robótica los sábados a las 10 🤖', 'la respuesta del encargado le llega al cliente');
+assert.match(enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)!.texto, new RegExp(`✅ R${codNico}: le respondí a \\*Nico\\*`), 'y al encargado le llega la confirmación a su número real');
+whatsappFalso.lidPn = {};
+paso('el encargado que escribe desde el ID interno de WhatsApp se reconoce igual (su respuesta sale y le confirma)');
 
 // ---------- "Déjame consultarlo" + mientras tanto sigue la conversación; tu respuesta retoma la pregunta ----------
 await pg.query(`update siguelo_ia_preguntas set estado = 'respondida'`);

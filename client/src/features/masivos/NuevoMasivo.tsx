@@ -14,7 +14,7 @@ import { claseCampo, estiloArea, estiloCampo } from '../seguimiento/estilos';
 type Linea = { id: string; nombre: string; numero: string | null; estado: string };
 type Etapa = { id: string; nombre: string; tipo: string };
 type EtiquetaWa = { id: string; nombre: string };
-type Origen = 'chats' | 'todos' | 'lista' | 'grupos';
+type Origen = 'chats' | 'todos' | 'lista' | 'grupos' | 'miembros';
 type GrupoWa = { id: string; nombre: string; personas: number; soloAdmins: boolean };
 
 const VARIABLES = ['{nombre}', '{negocio}', '{sucursal}', '{direccion}', '{horario}'];
@@ -22,6 +22,7 @@ const ORIGENES: { valor: Origen; titulo: string; ayuda: string }[] = [
   { valor: 'chats', titulo: 'Los que tienen chat con este número', ayuda: 'Lo más seguro: ya te conocen y tienen tu número.' },
   { valor: 'todos', titulo: 'Todos mis contactos', ayuda: 'Incluye los importados y los de otros números.' },
   { valor: 'lista', titulo: 'Pegar una lista de números', ayuda: 'Uno por línea, con o sin nombre. Esta lista queda fija.' },
+  { valor: 'miembros', titulo: 'Cada persona de un grupo de WhatsApp', ayuda: 'Un mensaje privado a cada persona de los grupos que elijas (sin tu número).' },
   { valor: 'grupos', titulo: 'Solo grupos de WhatsApp', ayuda: 'Se publica en los grupos que elijas, no a cada contacto.' },
 ];
 
@@ -220,7 +221,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
     if (!textosLimpios.length && !media) return toast('Escribe el mensaje.', 'error');
     if (cuando === 'programar' && !fecha) return toast('Elige la fecha y hora de inicio.', 'error');
     const programado = cuando === 'programar';
-    if (origen === 'grupos' && !elegidosGrupos.length) return toast('Elige al menos un grupo de WhatsApp.', 'error');
+    if ((origen === 'grupos' || origen === 'miembros') && !elegidosGrupos.length) return toast('Elige al menos un grupo de WhatsApp.', 'error');
     if (!conteo?.total && !(programado && alEmpezar)) return toast('Con esos filtros no le llega a nadie.', 'error');
     const pregunta = programado && alEmpezar
       ? `¿Programar "${nombre.trim()}"? Al empezar se arma la lista con todos los que correspondan en ese momento (hoy serían ${conteo?.total ?? 0}).`
@@ -351,7 +352,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
         {lineaId && (
           <div className="flex flex-col gap-1.5 rounded-lg p-2.5" style={{ border: `1px solid ${BORDE}` }}>
             <span className="text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
-              {origen === 'grupos' ? 'Grupos de WhatsApp donde se publica' : 'Publicarlo también en grupos de WhatsApp'} <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(los de este número)</span>
+              {origen === 'grupos' ? 'Grupos de WhatsApp donde se publica' : origen === 'miembros' ? 'Grupos cuyas personas reciben el mensaje en privado' : 'Publicarlo también en grupos de WhatsApp'} <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(los de este número)</span>
             </span>
             {grupos === null ? (
               <Boton tamano="sm" className="self-start" disabled={cargandoGrupos} onClick={cargarGrupos}>{cargandoGrupos ? 'Buscando grupos…' : 'Elegir grupos'}</Boton>
@@ -366,7 +367,13 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
             ) : (
               <span className="text-[12px]" style={{ color: TEXTO_TERCIARIO }}>Este número no está en ningún grupo.</span>
             )}
-            {grupos?.some((g) => g.soloAdmins && elegidosGrupos.includes(g.id)) && (
+            {origen === 'miembros' && (
+              <span className="text-[11.5px]" style={{ color: 'var(--warn)' }}>
+                A muchas de estas personas quizás nunca les escribiste desde este número: si varias lo marcan como spam, WhatsApp puede restringirlo.
+                Mándalo con calma (pocas por día) y que el mensaje diga de dónde te conocen (por ejemplo, &quot;te escribimos porque estás en el grupo de…&quot;).
+              </span>
+            )}
+            {origen !== 'miembros' && grupos?.some((g) => g.soloAdmins && elegidosGrupos.includes(g.id)) && (
               <span className="text-[11.5px]" style={{ color: 'var(--warn)' }}>En los grupos "solo admins" se publica solo si este número es administrador.</span>
             )}
           </div>

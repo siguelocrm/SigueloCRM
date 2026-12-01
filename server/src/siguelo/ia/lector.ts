@@ -17,6 +17,8 @@ import { textoParaIA, transcribirAudios } from './audios.js';
 import { agendarReunion, duracionDe, huecosLibres, reunionDe, reunionesActivas, textoReunion, type Hueco } from './reuniones.js';
 import { bienvenidaHasta, fueEnviadoPorCRM } from '../../whatsapp/mensajes-enviados-por-crm.js';
 import type { CursoRow, EtapaVentaRow, IaRow, LecturaRow, NegocioRow, PorLeerRow, SalidaRow, TipoAviso } from '../tipos.js';
+import { jidDestino, pareceLid } from '../../whatsapp/destino.js';
+import { obtenerSesion } from '../../whatsapp/sesiones.js';
 import { cortar, recortarTexto } from '../textos.js';
 
 // La IA lee cada conversación cuando el cliente termina de escribir y, con la
@@ -40,6 +42,16 @@ const esNumeroPersonal = (telefono: string, personal: string) => {
   const b = digitos(personal);
   return b.length >= 7 && a.length >= 7 && (a.endsWith(b) || b.endsWith(a));
 };
+
+// El número real de un chat guardado con el ID interno de WhatsApp (LID), si WhatsApp lo sabe; si no, el mismo.
+async function telefonoReal(lineaId: string, telefono: string): Promise<string> {
+  const d = digitos(telefono.split('@')[0]);
+  if (!pareceLid(d)) return telefono;
+  const sesion = obtenerSesion(lineaId);
+  if (!sesion) return telefono;
+  const jid = await jidDestino(sesion.sock, d).catch(() => '');
+  return jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : telefono;
+}
 
 const formatear = (iso: string, zona: string) =>
   new Intl.DateTimeFormat('es', { timeZone: zona, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
@@ -491,8 +503,11 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
   // Sin ficha de negocio no hay con qué responder; tampoco a tu número personal.
   // Tu número personal: no se le responde, pero lo que escribes puede ser la respuesta a una pregunta (R12).
   const numerosTuyos = await numerosDeAvisos(empresaId, c.ia.avisos?.telefono);
-  if (numerosTuyos.some((n) => esNumeroPersonal(fila.telefono, n))) {
-    await leerDueno(c, fila.conversacion_id, fila.linea_id, lectura.leido_hasta, digitos(fila.telefono.split('@')[0])).catch((err) => console.error('IA: no se pudo leer tu respuesta:', (err as Error).message));
+  // Si el chat está guardado con el ID interno de WhatsApp (LID), se busca el número real del que escribe:
+  // así se reconoce al encargado aunque WhatsApp no haya mandado su número.
+  const telReal = await telefonoReal(fila.linea_id, fila.telefono);
+  if (numerosTuyos.some((n) => esNumeroPersonal(telReal, n))) {
+    await leerDueno(c, fila.conversacion_id, fila.linea_id, lectura.leido_hasta, digitos(telReal.split('@')[0])).catch((err) => console.error('IA: no se pudo leer tu respuesta:', (err as Error).message));
     await guardar(leido);
     return { ok: true, hecho: 'es tu número de avisos: a ese la IA no le responde' };
   }

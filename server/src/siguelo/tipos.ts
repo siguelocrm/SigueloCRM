@@ -459,7 +459,8 @@ type Tabla<Row extends Record<string, unknown>> = {
 // Mensajes masivos (secciones 7b y 35 de database/siguelo.sql).
 export type FiltroMasivo = {
   // chats: los que tienen chat con este número · todos: todos los contactos · lista: números pegados
-  origen: 'chats' | 'todos' | 'lista' | 'grupos';
+  // grupos: se publica en los grupos · miembros: un mensaje privado a cada persona de los grupos elegidos
+  origen: 'chats' | 'todos' | 'lista' | 'grupos' | 'miembros';
   etapas?: string[];
   etiquetas?: string[];
   sin_perdidos?: boolean;
@@ -468,7 +469,8 @@ export type FiltroMasivo = {
   // Solo los que mostraron interés (lo que anotó la IA de su chat); con palabras, los que coinciden.
   con_interes?: boolean;
   intereses?: string[];
-  // Grupos de WhatsApp del número donde también se publica (origen "grupos": solo ahí).
+  // Grupos de WhatsApp del número donde también se publica (origen "grupos": solo ahí; origen "miembros":
+  // los grupos cuyas personas reciben el mensaje en privado, y no se publica en ellos).
   grupos?: { id: string; nombre: string }[];
 };
 export type EstadoMasivo = 'programado' | 'enviando' | 'pausado' | 'terminado' | 'cancelado';

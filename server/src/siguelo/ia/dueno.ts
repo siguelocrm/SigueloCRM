@@ -100,7 +100,20 @@ async function usarRespuesta(c: Config, lineaDueno: string, texto: string, telDu
       return true;
     }
   }
-  if (cod && !p) return true; // un código que ya no espera respuesta
+  if (cod && !p) {
+    // Un código que ya no espera respuesta: antes no se decía nada y no sabías si había salido.
+    const { data: vieja } = await db.from('siguelo_ia_preguntas').select('estado, nombre, telefono').eq('empresa_id', c.ia.empresa_id).eq('codigo', Number(cod[1])).maybeSingle();
+    const quien = vieja ? vieja.nombre || `+${String(vieja.telefono).split('@')[0]}` : '';
+    await confirmar(
+      c,
+      lineaDueno,
+      vieja?.estado === 'respondida'
+        ? `R${cod[1]} ya estaba respondida (a *${quien}* ya le llegó una respuesta, quizás de otro encargado). No le mandé nada más.`
+        : `No encuentro la pregunta R${cod[1]}. Revisa el número del código (está en el aviso que te llegó).`,
+      telDueno,
+    );
+    return true;
+  }
   if (!p || !respuesta) return false;
 
   const { data: negocio } = p.negocio_id ? await db.from('siguelo_negocios').select('nombre').eq('id', p.negocio_id).maybeSingle() : { data: null };

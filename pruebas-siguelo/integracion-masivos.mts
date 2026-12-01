@@ -241,5 +241,26 @@ assert.equal((await uno(`select estado from siguelo_masivo_envios where masivo_i
 limites.envioMs = 90_000;
 paso('si WhatsApp no responde, el envío no se traba: vuelve a la fila y sale después');
 
+// ---------- A cada persona de un grupo de WhatsApp (mensaje privado) ----------
+linea.grupos = {
+  'g1@g.us': [
+    { id: '59171111111@s.whatsapp.net' }, // este mismo número: no
+    { id: '59170000001@s.whatsapp.net' },
+    { id: '278683399024812@lid', phoneNumber: '59170000088@s.whatsapp.net' }, // con número real
+    { id: '252359812849697@lid' }, // solo el ID interno: también le llega
+    { id: '59170000003@s.whatsapp.net' }, // está en Venta Perdida
+  ],
+  'g2@g.us': [{ id: '59170000001@s.whatsapp.net' }, { id: '59170000099@s.whatsapp.net' }, { id: '111111111111111@lid' }],
+};
+const deGrupos = await armarDestinatarios(empresa, L1, { origen: 'miembros', grupos: [{ id: 'g1@g.us', nombre: 'Papás' }, { id: 'g2@g.us', nombre: 'Verano' }] });
+assert.deepEqual(tels(deGrupos), ['252359812849697', '59170000001', '59170000088', '59170000099'], 'sin este número, sin repetir, sin Venta Perdida; con el ID interno si no hay número');
+assert.ok(!deGrupos.some((d: { telefono: string }) => d.telefono.endsWith('@g.us')), 'no se publica en el grupo');
+assert.deepEqual(tels(await armarDestinatarios(empresa, L1, { origen: 'miembros', grupos: [{ id: 'g1@g.us', nombre: 'Papás' }], sin_perdidos: false })), ['252359812849697', '59170000001', '59170000003', '59170000088']);
+linea.activa = false;
+await assert.rejects(armarDestinatarios(empresa, L1, { origen: 'miembros', grupos: [{ id: 'g1@g.us', nombre: 'Papás' }] }), /no está conectado/);
+linea.activa = true;
+linea.grupos = {};
+paso('a cada persona de un grupo: mensaje privado (sin tu número, sin repetir, con los mismos filtros)');
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log(`  → ${e.jid} ${JSON.stringify(e.texto)}`);

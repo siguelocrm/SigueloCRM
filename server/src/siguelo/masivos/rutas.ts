@@ -34,7 +34,7 @@ function leerFiltro(f: unknown): FiltroMasivo {
         .map((g) => ({ id: g.id, nombre: String(g.nombre ?? '').slice(0, 100) }))
     : [];
   return {
-    origen: o.origen === 'todos' || o.origen === 'lista' || o.origen === 'grupos' ? o.origen : 'chats',
+    origen: o.origen === 'todos' || o.origen === 'lista' || o.origen === 'grupos' || o.origen === 'miembros' ? o.origen : 'chats',
     etapas: lista(o.etapas),
     etiquetas: lista(o.etiquetas),
     sin_perdidos: o.sin_perdidos !== false,

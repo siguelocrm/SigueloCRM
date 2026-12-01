@@ -272,6 +272,11 @@ npm test
   800 ms) y los números de las pestañas se recuentan cada 8 s como mucho. "Hoy" usa `misEsperando`. Sin la sección 48
   (PGRST202) funciona como antes (`modoAntiguo`, recarga juntada cada 3 s). Lista estilo WhatsApp Web (`formatoFechaLista`).
   Pruebas: `probar-sql.mjs` (sección 48) y `npm run banco` → `?vista=bandeja`.
+- **Masivo a cada persona de un grupo** (origen `miembros`, `miembrosDeGrupos` en masivos.ts): un mensaje privado a cada
+  participante de los grupos elegidos (`groupMetadata`), sin este número; usa `phoneNumber` si viene, si no el LID. Los filtros
+  de siempre aplican; no se publica en el grupo. La pantalla avisa del riesgo (gente a la que quizás nunca le escribiste).
+- **Código R**: si respondes un código que ya se respondió o no existe, te lo dice (antes, silencio). El encargado que escribe
+  desde un chat guardado con LID se reconoce por su número real (`telefonoReal` en lector.ts, con `jidDestino`).
 - **Versión de WhatsApp Web** (`versionVigente` en whatsapp/conexion.ts): desde el 1/12/2026 WhatsApp rechaza con 405
   (sin QR ni código, y todas las líneas se caen) la versión que publica Baileys (`fetchLatestBaileysVersion`,
   2.3000.1043857760). Ahora se pide la de `web.whatsapp.com/sw.js` (`fetchLatestWaWebVersion`), guardada 1 h; con un 405 se

@@ -51,11 +51,35 @@ async function contactosPorTelefono(empresaId: string, telefonos: string[]): Pro
   return mapa;
 }
 
+// Las personas de los grupos de WhatsApp elegidos (sin este número). Si el grupo da el número real de cada uno,
+// ese; si solo da su ID interno de WhatsApp (LID), ese (también le llega). Los admins también.
+type Participante = { id: string; phoneNumber?: string; lid?: string };
+export async function miembrosDeGrupos(lineaId: string, grupos: { id: string; nombre: string }[]): Promise<{ telefono: string; nombre: string | null }[]> {
+  if (!grupos.length) return [];
+  const sesion = obtenerSesion(lineaId);
+  if (!sesion || sesion.estado !== 'activo') throw new Error('Ese número no está conectado (revisa Conexiones): sin eso no se pueden leer las personas del grupo.');
+  const sock = sesion.sock as unknown as { groupMetadata: (jid: string) => Promise<{ participants?: Participante[] }>; user?: { id?: string; lid?: string } };
+  const yo = new Set([sock.user?.id, sock.user?.lid].filter(Boolean).map((j) => String(j).split('@')[0].split(':')[0]));
+  const vistos = new Map<string, { telefono: string; nombre: string | null }>();
+  for (const g of grupos) {
+    const meta = await conLimite(sock.groupMetadata(g.id), limites.consultaMs, 'WhatsApp no respondió quiénes están en el grupo');
+    for (const p of meta?.participants || []) {
+      const jid = p.phoneNumber || p.id;
+      const telefono = String(jid || '').split('@')[0].split(':')[0];
+      if (!/^\d{8,15}$/.test(telefono) || yo.has(telefono) || (p.lid && yo.has(String(p.lid).split('@')[0].split(':')[0]))) continue;
+      if (!vistos.has(telefono)) vistos.set(telefono, { telefono, nombre: null });
+    }
+  }
+  return [...vistos.values()];
+}
+
 export async function armarDestinatarios(empresaId: string, lineaId: string, filtro: FiltroMasivo): Promise<Destinatario[]> {
   // 1. De dónde salen los números.
   let base: { telefono: string; nombre: string | null }[] = [];
   if (filtro.origen === 'grupos') {
     // Solo grupos de WhatsApp (van al final).
+  } else if (filtro.origen === 'miembros') {
+    base = await miembrosDeGrupos(lineaId, filtro.grupos || []);
   } else if (filtro.origen === 'lista') {
     base = (filtro.lista || []).map(leerLinea).filter((x): x is { telefono: string; nombre: string | null } => !!x);
   } else if (filtro.origen === 'chats') {
@@ -105,8 +129,8 @@ export async function armarDestinatarios(empresaId: string, lineaId: string, fil
     if (c?.etapa_id && perdidas.has(c.etapa_id)) continue;
     salida.push({ telefono: u.telefono, nombre: (filtro.origen === 'lista' && u.nombre) || c?.nombre || u.nombre || null, contacto_id: c?.id ?? null });
   }
-  // Grupos de WhatsApp elegidos (se les publica el mensaje tal cual).
-  for (const g of filtro.grupos || []) {
+  // Grupos de WhatsApp elegidos (se les publica el mensaje tal cual). Con "miembros" no: les llega a cada persona.
+  for (const g of filtro.origen === 'miembros' ? [] : filtro.grupos || []) {
     if (/^[\d-]+@g\.us$/.test(g.id) && !salida.some((s) => s.telefono === g.id)) salida.push({ telefono: g.id, nombre: `Grupo: ${g.nombre}`, contacto_id: null });
   }
   return salida;
