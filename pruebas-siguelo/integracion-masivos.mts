@@ -241,6 +241,33 @@ assert.equal((await uno(`select estado from siguelo_masivo_envios where masivo_i
 limites.envioMs = 90_000;
 paso('si WhatsApp no responde, el envío no se traba: vuelve a la fila y sale después');
 
+// ---------- Cambiar un envío en marcha: vale desde el próximo mensaje ----------
+{
+  _reiniciarRitmo();
+  enviados.length = 0;
+  const gente = [1, 2, 3, 4].map((n) => ({ telefono: `5917000110${n}`, nombre: `Persona ${n}`, contacto_id: null }));
+  const me = await crear('Editar en marcha', gente, { textos: ['Texto viejo {nombre}'] });
+  await vueltas(2, 61_000);
+  const antes = enviados.length;
+  assert.ok(antes >= 1 && antes < 4, 'ya salió alguno, faltan otros');
+  // Como el botón "Editar" (lo que guarda el servidor): máximo por día más bajo (1, ya alcanzado hoy) y mensaje nuevo.
+  await pg.query(`update siguelo_masivos set textos = $2, maximo_diario = 1 where id = $1`, [me, ['Texto nuevo {nombre}']]);
+  await vueltas(3, 61_000);
+  assert.equal(enviados.length, antes, 'el máximo por día nuevo vale enseguida: no sale nada más hoy');
+  // Lo subes otra vez: sigue, y con el mensaje nuevo.
+  await pg.query(`update siguelo_masivos set maximo_diario = 1000 where id = $1`, [me]);
+  await vueltas(2, 61_000);
+  const nuevos = enviados.slice(antes).map((e) => e.texto);
+  assert.ok(nuevos.length >= 1, 'al subir el máximo, sigue');
+  assert.ok(nuevos.every((t) => /^Texto nuevo Persona/.test(t)), 'el mensaje nuevo sale desde el próximo');
+  assert.ok(enviados.slice(0, antes).every((e) => /^Texto viejo/.test(e.texto)), 'lo que ya salió no cambia');
+  const r = await masivo(me);
+  assert.ok(['enviando', 'terminado'].includes(r.estado), 'sigue donde iba');
+  await pg.query(`update siguelo_masivos set estado = 'cancelado' where id = $1`, [me]);
+  enviados.length = 0;
+}
+paso('cambiar un envío en marcha: el mensaje y el ritmo nuevos valen desde el próximo; lo enviado no cambia');
+
 // ---------- A cada persona de un grupo de WhatsApp (mensaje privado) ----------
 linea.user = { id: '59171111111:5@s.whatsapp.net', lid: '111111111111111:5@lid' };
 linea.grupos = {

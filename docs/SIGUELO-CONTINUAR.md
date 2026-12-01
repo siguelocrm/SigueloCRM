@@ -272,6 +272,9 @@ npm test
   800 ms) y los números de las pestañas se recuentan cada 8 s como mucho. "Hoy" usa `misEsperando`. Sin la sección 48
   (PGRST202) funciona como antes (`modoAntiguo`, recarga juntada cada 3 s). Lista estilo WhatsApp Web (`formatoFechaLista`).
   Pruebas: `probar-sql.mjs` (sección 48) y `npm run banco` → `?vista=bandeja`.
+- **Editar un masivo en marcha** (acción `editar` en `/siguelo/masivos/:id/accion`, `EditarMasivo.tsx`): nombre, versiones del
+  mensaje, horario, pausas, máximo por día y "que la IA adapte"; `inicia_en` solo si todavía no empezó. `procesarMasivos` relee
+  la fila antes de cada mensaje, así que vale desde el próximo; a quiénes, el número y la imagen no se cambian (el avance).
 - **Masivo a cada persona de un grupo** (origen `miembros`, `miembrosDeGrupos` en masivos.ts): un mensaje privado a cada
   participante de los grupos elegidos (`groupMetadata`), sin este número; usa `phoneNumber` si viene, si no el LID. Los filtros
   de siempre aplican; no se publica en el grupo. La pantalla avisa del riesgo (gente a la que quizás nunca le escribiste).

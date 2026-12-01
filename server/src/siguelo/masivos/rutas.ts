@@ -175,6 +175,38 @@ masivosRouter.post('/siguelo/masivos/:id/accion', soloAdmin, async (req, res) =>
     if (['terminado', 'cancelado'].includes(m.estado)) return res.status(400).json({ error: 'Ese envío ya terminó.' });
     await db.from('siguelo_masivo_envios').update({ estado: 'cancelado', motivo: 'Cancelaste el envío' }).eq('masivo_id', m.id).eq('estado', 'pendiente');
     await db.from('siguelo_masivos').update({ estado: 'cancelado', motivo: null, terminado_en: ahora, actualizado_en: ahora }).eq('id', m.id);
+  } else if (accion === 'editar') {
+    // Cambiar un envío en marcha (SígueloCRM): el servidor relee el envío antes de cada mensaje, así que
+    // los cambios valen desde el próximo. Lo que ya salió no se toca; a quiénes, el número y la imagen, tampoco.
+    if (!['programado', 'enviando', 'pausado'].includes(m.estado)) return res.status(400).json({ error: 'Ese envío ya terminó: no se puede cambiar.' });
+    const c = (req.body?.cambios ?? {}) as Record<string, unknown>;
+    const cambios: Partial<MasivoRow> = { actualizado_en: ahora };
+    if (c.nombre !== undefined) {
+      const nombre = String(c.nombre ?? '').trim().slice(0, 120);
+      if (!nombre) return res.status(400).json({ error: 'Ponle un nombre al envío.' });
+      cambios.nombre = nombre;
+    }
+    if (c.textos !== undefined) {
+      const textos = textosValidos(c.textos);
+      if (!textos.length && !m.media_url) return res.status(400).json({ error: 'Escribe el mensaje.' });
+      cambios.textos = textos;
+    }
+    const desde = c.hora_inicio !== undefined ? hhmm(c.hora_inicio, m.hora_inicio) : m.hora_inicio;
+    const hasta = c.hora_fin !== undefined ? hhmm(c.hora_fin, m.hora_fin) : m.hora_fin;
+    if (desde >= hasta) return res.status(400).json({ error: 'El horario no es válido: la hora de inicio tiene que ser antes que la de fin.' });
+    cambios.hora_inicio = desde;
+    cambios.hora_fin = hasta;
+    const pausaMin = c.pausa_min_seg !== undefined ? entero(c.pausa_min_seg, 20, 3600, m.pausa_min_seg) : m.pausa_min_seg;
+    cambios.pausa_min_seg = pausaMin;
+    cambios.pausa_max_seg = Math.max(pausaMin, c.pausa_max_seg !== undefined ? entero(c.pausa_max_seg, 20, 3600, m.pausa_max_seg) : m.pausa_max_seg);
+    if (c.maximo_diario !== undefined) cambios.maximo_diario = entero(c.maximo_diario, 1, 1000, m.maximo_diario);
+    if (c.adaptar !== undefined) cambios.adaptar = c.adaptar === true;
+    // Solo uno que todavía no empezó puede cambiar cuándo empieza.
+    if (c.inicia_en !== undefined && m.estado === 'programado' && typeof c.inicia_en === 'string' && !Number.isNaN(Date.parse(c.inicia_en))) cambios.inicia_en = new Date(c.inicia_en).toISOString();
+    const { error } = await db.from('siguelo_masivos').update(cambios).eq('id', m.id);
+    if (error) return res.status(500).json({ error: `No se pudo guardar: ${error.message}` });
+    despertarMasivos();
+    return res.json({ ok: true });
   } else if (accion === 'eliminar') {
     if (['programado', 'enviando'].includes(m.estado)) return res.status(400).json({ error: 'Primero cancélalo o pausa el envío.' });
     await db.from('siguelo_masivos').delete().eq('id', m.id);

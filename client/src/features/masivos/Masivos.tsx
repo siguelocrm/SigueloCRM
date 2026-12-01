@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Megaphone, Pause, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Megaphone, Pause, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { llamarBackend } from '../../lib/backend';
 import { BORDE, TEXTO_PRIMARIO, TEXTO_SECUNDARIO, TEXTO_TERCIARIO } from '../../lib/tema';
 import { Boton, EncabezadoPagina, EstadoVacio, Tarjeta, useToast } from '../../components/ui';
 import Etiqueta from '../seguimiento/Etiqueta';
 import NuevoMasivo from './NuevoMasivo';
+import EditarMasivo from './EditarMasivo';
 
 // Mensajes masivos (SígueloCRM): la lista de envíos con su avance. Los manda el
 // servidor de a uno, con pausas y dentro del horario (server/src/siguelo/masivos).
@@ -23,6 +24,8 @@ type Masivo = {
   hora_inicio: string;
   hora_fin: string;
   maximo_diario: number;
+  pausa_min_seg?: number;
+  pausa_max_seg?: number;
   total: number;
   enviados: number;
   errores: number;
@@ -124,6 +127,7 @@ export default function Masivos() {
   const [nuevo, setNuevo] = useState(false);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [editando, setEditando] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
     const { data, error } = await supabase.from('siguelo_masivos').select('*').order('creado_en', { ascending: false }).limit(100).returns<Masivo[]>();
@@ -139,10 +143,10 @@ export default function Masivos() {
   // Mientras haya alguno en marcha, se actualiza solo cada 10 segundos.
   const enMarcha = (masivos || []).some((m) => m.estado === 'programado' || m.estado === 'enviando');
   useEffect(() => {
-    if (!enMarcha || nuevo) return;
+    if (!enMarcha || nuevo || editando) return;
     const t = setInterval(cargar, 10_000);
     return () => clearInterval(t);
-  }, [enMarcha, nuevo, cargar]);
+  }, [enMarcha, nuevo, editando, cargar]);
 
   const accion = async (m: Masivo, accion: 'pausar' | 'reanudar' | 'cancelar' | 'eliminar') => {
     if (accion === 'cancelar' && !window.confirm(`¿Cancelar "${m.nombre}"? Los que faltan ya no recibirán el mensaje.`)) return;
@@ -198,12 +202,14 @@ export default function Masivos() {
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                  {['programado', 'enviando', 'pausado'].includes(m.estado) && <Boton tamano="sm" icono={Pencil} disabled={ocupado === m.id} onClick={() => setEditando(editando === m.id ? null : m.id)}>Editar</Boton>}
                   {(m.estado === 'programado' || m.estado === 'enviando') && <Boton tamano="sm" icono={Pause} disabled={ocupado === m.id} onClick={() => accion(m, 'pausar')}>Pausar</Boton>}
                   {m.estado === 'pausado' && <Boton tamano="sm" variante="primario" icono={Play} disabled={ocupado === m.id} onClick={() => accion(m, 'reanudar')}>Reanudar</Boton>}
                   {!['terminado', 'cancelado'].includes(m.estado) && <Boton tamano="sm" variante="peligro" icono={Square} disabled={ocupado === m.id} onClick={() => accion(m, 'cancelar')}>Cancelar</Boton>}
                   {['terminado', 'cancelado', 'pausado'].includes(m.estado) && <Boton tamano="sm" variante="fantasma" icono={Trash2} disabled={ocupado === m.id} onClick={() => accion(m, 'eliminar')} aria-label="Borrar de la lista" />}
                 </div>
               </div>
+              {editando === m.id && <EditarMasivo m={m} onCerrar={() => setEditando(null)} onGuardado={() => { setEditando(null); cargar(); }} />}
               <div className="flex flex-col gap-1">
                 <div className="rounded-full overflow-hidden" style={{ height: 8, backgroundColor: 'var(--surface-2)' }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
                   <div className="h-full flex">
