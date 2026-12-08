@@ -472,6 +472,11 @@ export type FiltroMasivo = {
   origen: 'chats' | 'todos' | 'lista' | 'grupos' | 'miembros';
   etapas?: string[];
   etiquetas?: string[];
+  // Los que están en estas etapas o tienen estas etiquetas no reciben el mensaje.
+  excluir_etapas?: string[];
+  excluir_etiquetas?: string[];
+  // Qué tan interesados están (lo que la IA leyó de su chat): nada · interes · decidiendo · inscrito.
+  niveles?: ('nada' | 'interes' | 'decidiendo' | 'inscrito')[];
   sin_perdidos?: boolean;
   // Solo con origen "lista": "59170000000" o "59170000000, Juan".
   lista?: string[];
@@ -613,6 +618,7 @@ export type SigueloDatabase = {
       siguelo_embudos: Tabla<{ id: string; empresa_id: string; nombre: string; creado_en: string }>;
       siguelo_masivos: Tabla<MasivoRow>;
       siguelo_masivo_envios: Tabla<MasivoEnvioRow>;
+      siguelo_nivel_interes: Tabla<{ conversacion_id: string; empresa_id: string; contacto_telefono: string; nivel: string; hasta: string; actualizado_en: string }>;
       etiquetas_whatsapp: Tabla<{ id: string; linea_id: string; whatsapp_id: string; nombre: string; color: number | null; eliminada: boolean }>;
       contacto_etiquetas: Tabla<{ contacto_id: string; etiqueta_id: string; creado_en: string }>;
       siguelo_pagos: Tabla<PagoRow>;

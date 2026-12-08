@@ -326,5 +326,99 @@ linea.grupos = {};
 linea.user = undefined;
 paso('a cada persona de un grupo: mensaje privado (sin tu número, sin repetir, con los mismos filtros)');
 
+// ---------- Según qué tan interesados están, e incluir o excluir etapas y etiquetas ----------
+{
+  const N = await import(R + 'masivos/nivel.ts');
+  const { armar } = await import(R + 'masivos/masivos.ts');
+  const L3 = (await uno(`insert into lineas_whatsapp (empresa_id, nombre, numero, estado) values ($1, 'El Alto', '59173333333', 'activo') returning id`, [empresa])).id;
+  const segunda = (await uno(`select id from etapas_venta where empresa_id = $1 and tipo = 'normal' order by orden offset 1 limit 1`, [empresa])).id;
+  const chat = async (tel: string, nombre: string, msgs: [string, string][], etapaId = primera) => {
+    await pg.query(`insert into contactos (empresa_id, telefono, nombre, etapa_id) values ($1, $2, $3, $4) on conflict do nothing`, [empresa, tel, nombre, etapaId]);
+    const cv = (await uno(`insert into conversaciones (linea_id, contacto_telefono, contacto_nombre) values ($1, $2, $3) returning id`, [L3, tel, nombre])).id;
+    let t = reloj.ahora - 3 * HORA;
+    for (const [quien, texto] of msgs) await pg.query(`insert into mensajes (conversacion_id, remitente, tipo, contenido, creado_en) values ($1, $2, 'texto', $3, $4)`, [cv, quien, texto, new Date((t += MIN)).toISOString()]);
+    return cv;
+  };
+  await chat('59170000061', 'Saludo', [['cliente', 'Hola, quiero más información'], ['agente', 'Hola, te mando los horarios y precios']]);
+  const cPregunta = await chat('59170000062', 'Pregunta', [['cliente', '¿Cuánto cuesta el curso de ajedrez?'], ['agente', 'Cuesta 200 Bs']]);
+  await chat('59170000063', 'Casi', [['cliente', 'Pásame el QR, el lunes pago']]);
+  await chat('59170000064', 'Inscrito', [['cliente', 'Ya pagué, te mando el comprobante']]);
+  await chat('59170000065', 'Mudo', [['agente', 'Hola, ¿te interesa el curso de verano?']]);
+  await chat('59170000066', 'Pensando', [['cliente', 'Lo voy a pensar, el lunes te confirmo']], segunda);
+  const pensando = (await uno(`select id from contactos where telefono = '59170000066'`)).id;
+  const casi = (await uno(`select id from contactos where telefono = '59170000063'`)).id;
+  const etq = (await uno(`insert into etiquetas_whatsapp (linea_id, whatsapp_id, nombre) values ($1, '9', 'Ya hablamos') returning id`, [L3])).id;
+  await pg.query(`insert into contacto_etiquetas (contacto_id, etiqueta_id) values ($1, $2)`, [casi, etq]);
+
+  // La IA falsa: lee cada chat de la tanda y responde su nivel.
+  const tandas: string[] = [];
+  globalThis.fetch = (async (url: string, init: any) => {
+    if (!String(url).startsWith('https://api.openai.com/')) return fetchReal(url, init);
+    const usuario: string = JSON.parse(init.body).messages[1].content;
+    tandas.push(usuario);
+    const json: Record<string, string> = {};
+    for (const parte of usuario.split(/=== (c\d+) ===/).slice(1).reduce((a: string[][], x, i, arr) => (i % 2 ? a : [...a, [x, arr[i + 1]]]), [])) {
+      const [id, texto] = parte;
+      json[id] = /pagué/.test(texto) ? 'inscrito' : /QR|pensar|cómo pago/.test(texto) ? 'decidiendo' : /cuesta/.test(texto) ? 'interes' : 'nada';
+    }
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(json) } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }), { status: 200 });
+  }) as typeof fetch;
+
+  const conNivel = (niveles: string[], extra: Record<string, unknown> = {}) => armarDestinatarios(empresa, L3, { origen: 'chats', niveles, ...extra } as any).then(tels);
+  assert.equal(await N.sinRevisar(empresa, L3), 6, 'todavía no se leyó ningún chat');
+  assert.deepEqual(await conNivel(['nada']), [], 'sin leer no se cuentan');
+  N.limitesNivel.porConsulta = 2;
+  const r1 = await N.leerNiveles(empresa, L3);
+  assert.deepEqual(r1, { leidos: 6, faltan: 0 });
+  assert.equal(tandas.length, 3, 'de a 2 chats por consulta; el que nunca escribió no necesita la IA');
+  assert.ok(!tandas.some((t) => t.includes('curso de verano')), 'el chat donde solo escribimos nosotros no se manda a la IA');
+  assert.ok(tandas.some((t) => t.includes('Cliente: ¿Cuánto cuesta el curso de ajedrez?') && t.includes('Nosotros: Cuesta 200 Bs')), 'la IA lee los dos lados del chat');
+  assert.equal(await N.sinRevisar(empresa, L3), 0);
+  assert.deepEqual(await conNivel(['nada']), ['59170000061', '59170000065'], 'escribieron y no dijeron nada');
+  assert.deepEqual(await conNivel(['interes']), ['59170000062'], 'preguntaron');
+  assert.deepEqual(await conNivel(['decidiendo']), ['59170000063', '59170000066'], 'casi se inscriben');
+  assert.deepEqual(await conNivel(['inscrito']), ['59170000064'], 'ya se inscribieron');
+  assert.deepEqual(await conNivel(['interes', 'decidiendo']), ['59170000062', '59170000063', '59170000066'], 'varios niveles a la vez');
+  assert.deepEqual(await conNivel(['decidiendo'], { excluir_etapas: [segunda] }), ['59170000063'], 'menos los de una etapa');
+  assert.deepEqual(await conNivel([], { excluir_etiquetas: [etq] }), ['59170000061', '59170000062', '59170000064', '59170000065', '59170000066'], 'menos los de una etiqueta');
+  assert.deepEqual(await conNivel([], { etapas: [segunda] }), ['59170000066'], '"solo estas etapas" sigue igual');
+  paso('según qué tan interesados están (la IA lee cada chat una vez), y "a todos menos" etapas o etiquetas');
+
+  // Si vuelve a escribir, se lee de nuevo (solo ese chat).
+  tandas.length = 0;
+  await pg.query(`insert into mensajes (conversacion_id, remitente, tipo, contenido, creado_en) values ($1, 'cliente', 'texto', 'Quiero inscribir a mi hijo, ¿cómo pago?', now())`, [cPregunta]);
+  await pg.query(`update conversaciones set ultima_actividad = now() + interval '1 minute' where id = $1`, [cPregunta]);
+  assert.equal(await N.sinRevisar(empresa, L3), 1);
+  assert.deepEqual(await N.leerNiveles(empresa, L3), { leidos: 1, faltan: 0 });
+  assert.equal(tandas.length, 1);
+  assert.deepEqual(await conNivel(['decidiendo']), ['59170000062', '59170000063', '59170000066'], 'ahora casi se inscribe');
+
+  // "Todos mis contactos": los que nunca escribieron cuentan como "no dijeron nada"; los chats de otros números sin leer, no.
+  await pg.query(`insert into contactos (empresa_id, telefono, nombre, etapa_id) values ($1, '59170000067', 'Importado', $2)`, [empresa, primera]);
+  const todosNada = tels(await armarDestinatarios(empresa, L3, { origen: 'todos', niveles: ['nada'] } as any));
+  assert.ok(todosNada.includes('59170000067') && todosNada.includes('59170000061') && !todosNada.includes('59170000001'), 'sin chat = nada; los de otros números sin leer quedan afuera');
+
+  // Se guardan consultas para responder a los clientes.
+  const fecha = new Date(Date.now() - 4 * HORA).toISOString().slice(0, 10);
+  await pg.query(`insert into siguelo_ia_uso (empresa_id, fecha, consultas) values ($1, $2, 400) on conflict (empresa_id, fecha) do update set consultas = 400`, [empresa, fecha]);
+  await chat('59170000068', 'Nuevo', [['cliente', 'Mándame el QR por favor']]);
+  tandas.length = 0;
+  const rCupo = await N.leerNiveles(empresa, L3);
+  assert.ok(rCupo.error && /muchas consultas/.test(rCupo.error) && rCupo.faltan === 1 && tandas.length === 0, 'no gasta las consultas que quedan para los clientes');
+  await pg.query(`update siguelo_ia_uso set consultas = 0 where empresa_id = $1`, [empresa]);
+
+  // Un masivo programado lee al empezar los chats que llegaron después.
+  const mp = (await uno(
+    `insert into siguelo_masivos (empresa_id, nombre, linea_id, textos, total, pausa_min_seg, pausa_max_seg, maximo_diario, hora_inicio, hora_fin, filtro)
+     values ($1, 'Casi se inscriben', $2, $3, 0, 40, 60, 150, '08:00', '20:00', $4) returning *`,
+    [empresa, L3, ['Hola {nombre}, ¿te guardo el cupo?'], JSON.stringify({ origen: 'chats', niveles: ['decidiendo'] })],
+  ));
+  assert.equal(await armar(mp), true);
+  assert.deepEqual((await filas(`select telefono from siguelo_masivo_envios where masivo_id = $1 order by telefono`, [mp.id])).map((f: any) => f.telefono), ['59170000062', '59170000063', '59170000066', '59170000068'], 'al empezar lee al que escribió recién');
+  await pg.query(`update siguelo_masivos set estado = 'cancelado' where id = $1`, [mp.id]);
+  globalThis.fetch = fetchReal;
+  paso('si vuelve a escribir se lee de nuevo; sin chat = no dijo nada; guarda consultas para los clientes; un programado lee al empezar');
+}
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log(`  → ${e.jid} ${JSON.stringify(e.texto)}`);

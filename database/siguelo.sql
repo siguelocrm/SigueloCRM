@@ -2408,3 +2408,24 @@ end;
 $$;
 revoke execute on function siguelo_marcar_no_entregados(timestamptz) from public, anon, authenticated;
 grant execute on function siguelo_marcar_no_entregados(timestamptz) to service_role;
+
+-- ---------- 54. Masivos: qué tan interesado está cada cliente ----------
+-- Para mandar un masivo solo a los que escribieron y no dijeron nada, a los que preguntaron, a los
+-- que casi se inscriben o a los que ya se inscribieron. La IA lee cada chat una vez y anota el nivel;
+-- si el cliente vuelve a escribir, lo lee de nuevo la próxima vez que armes un masivo.
+create table if not exists siguelo_nivel_interes (
+  conversacion_id uuid primary key references conversaciones (id) on delete cascade,
+  empresa_id uuid not null references empresas (id) on delete cascade,
+  contacto_telefono text not null,
+  -- nada: solo saludó o no respondió · interes: preguntó por algo · decidiendo: casi se inscribe
+  -- (pidió cómo pagar, dijo que lo va a pensar…) · inscrito: ya se inscribió o compró
+  nivel text not null check (nivel in ('nada', 'interes', 'decidiendo', 'inscrito')),
+  -- Hasta qué momento del chat se miró: si el cliente escribe después, se vuelve a leer.
+  hasta timestamptz not null,
+  actualizado_en timestamptz not null default now()
+);
+create index if not exists siguelo_nivel_interes_empresa_idx on siguelo_nivel_interes (empresa_id);
+alter table siguelo_nivel_interes enable row level security;
+drop policy if exists "siguelo_nivel_interes_select" on siguelo_nivel_interes;
+create policy "siguelo_nivel_interes_select" on siguelo_nivel_interes for select
+  using (empresa_id = (select empresa_id from usuario_actual()));

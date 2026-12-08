@@ -9,6 +9,7 @@ import { marcarEnviadoPorCRM } from '../../whatsapp/mensajes-enviados-por-crm.js
 import type { FiltroMasivo, MasivoRow } from '../tipos.js';
 import { conTarjetaDeGrupo } from '../linkDeGrupo.js';
 import { jidDestino } from '../../whatsapp/destino.js';
+import { esNivel, leerNiveles, sinRevisar } from './nivel.js';
 import { MAX_DESTINATARIOS, armarDestinatarios, contenidoMasivo, despertarMasivos, interesesComunes, limpiarTelefono } from './masivos.js';
 
 // Mensajes masivos: contar a quiénes les llega, crear, pausar, reanudar,
@@ -37,6 +38,9 @@ function leerFiltro(f: unknown): FiltroMasivo {
     origen: o.origen === 'todos' || o.origen === 'lista' || o.origen === 'grupos' || o.origen === 'miembros' ? o.origen : 'chats',
     etapas: lista(o.etapas),
     etiquetas: lista(o.etiquetas),
+    excluir_etapas: lista(o.excluir_etapas),
+    excluir_etiquetas: lista(o.excluir_etiquetas),
+    niveles: [...new Set(lista(o.niveles).filter(esNivel))],
     sin_perdidos: o.sin_perdidos !== false,
     lista: o.origen === 'lista' ? lista(o.lista) : [],
     con_interes: o.con_interes === true,
@@ -72,10 +76,29 @@ masivosRouter.post('/siguelo/masivos/contar', soloAdmin, async (req, res) => {
   const empresaId = await numeroPermitido(req, res, req.body?.linea_id);
   if (!empresaId) return;
   try {
-    const [lista, intereses] = await Promise.all([armarDestinatarios(empresaId, req.body.linea_id, leerFiltro(req.body?.filtro)), interesesComunes(empresaId).catch(() => [])]);
-    res.json({ ok: true, total: lista.length, maximo: MAX_DESTINATARIOS, ejemplos: lista.slice(0, 8).map((d) => d.nombre || `+${d.telefono}`), intereses });
+    const filtro = leerFiltro(req.body?.filtro);
+    const [lista, intereses, faltan] = await Promise.all([
+      armarDestinatarios(empresaId, req.body.linea_id, filtro),
+      interesesComunes(empresaId).catch(() => []),
+      // Filtrando por qué tan interesados están: cuántos chats falta que lea la IA.
+      filtro.niveles?.length ? sinRevisar(empresaId, filtro.origen === 'chats' ? req.body.linea_id : null) : Promise.resolve(0),
+    ]);
+    res.json({ ok: true, total: lista.length, maximo: MAX_DESTINATARIOS, ejemplos: lista.slice(0, 8).map((d) => d.nombre || `+${d.telefono}`), intereses, sin_revisar: faltan });
   } catch (err) {
     res.status(500).json({ error: `No se pudo contar: ${(err as Error).message}. ¿Pegaste la última versión de database/siguelo.sql?` });
+  }
+});
+
+// La IA lee una tanda de chats para saber qué tan interesado está cada uno (el navegador lo pide
+// varias veces hasta que no falte ninguno).
+masivosRouter.post('/siguelo/masivos/leer-niveles', soloAdmin, async (req, res) => {
+  const empresaId = await numeroPermitido(req, res, req.body?.linea_id);
+  if (!empresaId) return;
+  try {
+    const r = await leerNiveles(empresaId, req.body?.origen === 'chats' ? req.body.linea_id : null);
+    res.json({ ok: true, ...r });
+  } catch (err) {
+    res.status(500).json({ error: `No se pudieron leer los chats: ${(err as Error).message}. ¿Pegaste la sección 54 de database/siguelo.sql?` });
   }
 });
 

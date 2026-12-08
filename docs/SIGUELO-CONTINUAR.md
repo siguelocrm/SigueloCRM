@@ -305,6 +305,13 @@ npm test
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
   así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día
   (`enviadosHoy`) cuenta aparte los mensajes a personas y las publicaciones en grupos (`@g.us`). Prueba en `integracion-masivos.mts`.
+- **Masivos según qué tan interesados están** (`masivos/nivel.ts`, tabla `siguelo_nivel_interes`, sección 54): filtro
+  `niveles` (nada · interes · decidiendo · inscrito). La IA lee los chats sin nivel o con actividad después de `hasta`, de a
+  25 por consulta (los chats donde el cliente nunca escribió son "nada" sin la IA) y no usa más del 70 % del máximo de
+  consultas del día. El navegador pide `/siguelo/masivos/leer-niveles` por tandas hasta que no falte ninguno; un masivo
+  programado lee los que falten al empezar (`armar`). Con origen "chats" vale el chat de ese número; con otros, el más
+  avanzado de sus chats; sin ningún chat = "nada"; chats sin leer quedan afuera. También `excluir_etapas` y
+  `excluir_etiquetas` ("A todos menos estos").
 - **Código R**: si respondes un código que ya se respondió o no existe, te lo dice (antes, silencio). El encargado que escribe
   desde un chat guardado con LID se reconoce por su número real (`telefonoReal` en lector.ts, con `jidDestino`).
 - **Versión de WhatsApp Web** (`versionVigente` en whatsapp/conexion.ts): desde el 1/12/2026 WhatsApp rechaza con 405

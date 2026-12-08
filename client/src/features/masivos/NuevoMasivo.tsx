@@ -48,6 +48,34 @@ function Seccion({ numero, titulo, children }: { numero: number; titulo: string;
   );
 }
 
+// Qué tan interesado está cada uno (lo lee la IA de su chat).
+const NIVELES: { valor: string; titulo: string }[] = [
+  { valor: 'nada', titulo: 'Escribieron y no dijeron nada' },
+  { valor: 'interes', titulo: 'Preguntaron (mostraron interés)' },
+  { valor: 'decidiendo', titulo: 'Casi se inscriben (no se decidieron)' },
+  { valor: 'inscrito', titulo: 'Ya se inscribieron' },
+];
+
+// "Solo estas" / "Menos estas" (incluir o excluir lo que marques).
+function Modo({ valor, onCambiar }: { valor: 'solo' | 'menos'; onCambiar: (v: 'solo' | 'menos') => void }) {
+  return (
+    <span className="inline-flex rounded-full overflow-hidden text-[11.5px] font-semibold" style={{ border: `1px solid ${BORDE}` }}>
+      {(['solo', 'menos'] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={valor === v}
+          onClick={() => onCambiar(v)}
+          className="px-2 py-0.5"
+          style={{ backgroundColor: valor === v ? 'var(--accent-soft)' : 'var(--surface)', color: valor === v ? 'var(--accent)' : TEXTO_TERCIARIO }}
+        >
+          {v === 'solo' ? 'Solo a estos' : 'A todos menos estos'}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 function Opcion({ activa, onClick, children }: { activa: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -87,6 +115,13 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
   const [origen, setOrigen] = useState<Origen>('chats');
   const [elegidasEtapas, setElegidasEtapas] = useState<string[]>([]);
   const [elegidasEtiquetas, setElegidasEtiquetas] = useState<string[]>([]);
+  const [modoEtapas, setModoEtapas] = useState<'solo' | 'menos'>('solo');
+  const [modoEtiquetas, setModoEtiquetas] = useState<'solo' | 'menos'>('solo');
+  const [niveles, setNiveles] = useState<string[]>([]);
+  // La IA leyendo los chats para saber qué tan interesado está cada uno.
+  const [leyendo, setLeyendo] = useState<{ leidos: number; faltan: number } | null>(null);
+  const [recontar, setRecontar] = useState(0);
+  const yaLeido = useRef(new Set<string>());
   const [sinPerdidos, setSinPerdidos] = useState(true);
   const [conInteres, setConInteres] = useState(false);
   const [intereses, setIntereses] = useState('');
@@ -106,7 +141,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
   const [pausaMax, setPausaMax] = useState(120);
   const [maximo, setMaximo] = useState(150);
   const [telPrueba, setTelPrueba] = useState('');
-  const [conteo, setConteo] = useState<{ total: number; ejemplos: string[]; maximo: number; intereses?: { texto: string; n: number }[] } | null>(null);
+  const [conteo, setConteo] = useState<{ total: number; ejemplos: string[]; maximo: number; intereses?: { texto: string; n: number }[]; sin_revisar?: number } | null>(null);
   const [contando, setContando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [probando, setProbando] = useState(false);
@@ -133,15 +168,18 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
   const filtro = useMemo(
     () => ({
       origen,
-      etapas: elegidasEtapas,
-      etiquetas: elegidasEtiquetas,
+      etapas: modoEtapas === 'solo' ? elegidasEtapas : [],
+      excluir_etapas: modoEtapas === 'menos' ? elegidasEtapas : [],
+      etiquetas: modoEtiquetas === 'solo' ? elegidasEtiquetas : [],
+      excluir_etiquetas: modoEtiquetas === 'menos' ? elegidasEtiquetas : [],
+      niveles: origen === 'grupos' ? [] : niveles,
       sin_perdidos: sinPerdidos,
       lista: origen === 'lista' ? lista.split('\n').map((l) => l.trim()).filter(Boolean) : [],
       con_interes: conInteres,
       intereses: conInteres ? intereses.split(',').map((x) => x.trim()).filter(Boolean) : [],
       grupos: (grupos || []).filter((g) => elegidosGrupos.includes(g.id)).map((g) => ({ id: g.id, nombre: g.nombre })),
     }),
-    [origen, elegidasEtapas, elegidasEtiquetas, sinPerdidos, lista, conInteres, intereses, grupos, elegidosGrupos],
+    [origen, elegidasEtapas, elegidasEtiquetas, modoEtapas, modoEtiquetas, niveles, sinPerdidos, lista, conInteres, intereses, grupos, elegidosGrupos],
   );
 
   const cargarGrupos = async () => {
@@ -169,7 +207,39 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
     }, 500);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineaId, filtro]);
+  }, [lineaId, filtro, recontar]);
+
+  // Filtrando por qué tan interesados están: la IA lee los chats que falten (por tandas) y se vuelve a contar.
+  const leerChats = async () => {
+    if (leyendo || !lineaId) return;
+    const clave = `${lineaId}|${origen === 'chats' ? 'chats' : 'todos'}`;
+    yaLeido.current.add(clave);
+    let leidos = 0;
+    setLeyendo({ leidos: 0, faltan: conteo?.sin_revisar ?? 0 });
+    for (;;) {
+      const r = await llamarBackend('/siguelo/masivos/leer-niveles', { linea_id: lineaId, origen }).catch(() => ({ ok: false, data: null, error: 'No se pudo conectar con el servidor.' }));
+      if (!r.ok) {
+        toast(r.error || 'No se pudieron leer los chats.', 'error');
+        break;
+      }
+      leidos += r.data.leidos;
+      setLeyendo({ leidos, faltan: r.data.faltan });
+      if (r.data.error) {
+        toast(r.data.error, 'error');
+        break;
+      }
+      if (!r.data.faltan || !r.data.leidos) break;
+    }
+    setLeyendo(null);
+    setRecontar((x) => x + 1);
+  };
+  // La primera vez sola; si quedan sin leer (por un error), con el botón.
+  useEffect(() => {
+    if (!niveles.length || !conteo?.sin_revisar || leyendo || origen === 'grupos') return;
+    if (yaLeido.current.has(`${lineaId}|${origen === 'chats' ? 'chats' : 'todos'}`)) return;
+    void leerChats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conteo, niveles.length]);
 
   const alternar = (lista: string[], set: (v: string[]) => void, id: string) => set(lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id]);
 
@@ -300,10 +370,34 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
           </Campo>
         )}
         {origen !== 'grupos' && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
+              Según qué tan interesados están <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguno marcado = todos)</span>
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {NIVELES.map((n) => <Opcion key={n.valor} activa={niveles.includes(n.valor)} onClick={() => alternar(niveles, setNiveles, n.valor)}>{n.titulo}</Opcion>)}
+            </div>
+            {niveles.length > 0 && (
+              <span className="text-[12px]" style={{ color: TEXTO_TERCIARIO }}>
+                {leyendo ? (
+                  <>La IA está leyendo los chats para saber qué tan interesado está cada uno: {leyendo.leidos} leídos{leyendo.faltan ? `, faltan ${leyendo.faltan}` : ''}…</>
+                ) : conteo?.sin_revisar ? (
+                  <>
+                    Faltan leer {conteo.sin_revisar} {conteo.sin_revisar === 1 ? 'chat' : 'chats'}: por ahora no se cuentan.{' '}
+                    <button type="button" className="underline font-semibold" style={{ color: 'var(--accent)' }} onClick={() => void leerChats()}>Leerlos ahora</button>
+                  </>
+                ) : (
+                  <>Lo lee la IA de cada chat (una sola vez; si te vuelve a escribir, lo lee de nuevo).</>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+        {origen !== 'grupos' && (
           <div className="flex flex-col gap-1.5 rounded-lg p-2.5" style={{ border: `1px solid ${BORDE}` }}>
             <label className="flex items-start gap-2 text-[12.5px] cursor-pointer" style={{ color: TEXTO_SECUNDARIO }}>
               <input type="checkbox" className="mt-0.5" checked={conInteres} onChange={(e) => setConInteres(e.target.checked)} />
-              <span><b style={{ color: TEXTO_PRIMARIO }}>Solo los que mostraron interés</b> (lo que la IA anotó al leer su chat).</span>
+              <span><b style={{ color: TEXTO_PRIMARIO }}>Solo los interesados en algo en particular</b> (lo que la IA anotó al leer su chat: ajedrez, dibujo…).</span>
             </label>
             {conInteres && (
               <>
@@ -331,7 +425,9 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
         )}
         {etapas.length > 0 && origen !== 'grupos' && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>Solo estas etapas <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguna marcada = todas)</span></span>
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
+              Por etapa <Modo valor={modoEtapas} onCambiar={setModoEtapas} /> <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguna marcada = todas)</span>
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {etapas.map((e) => <Opcion key={e.id} activa={elegidasEtapas.includes(e.id)} onClick={() => alternar(elegidasEtapas, setElegidasEtapas, e.id)}>{e.nombre}</Opcion>)}
             </div>
@@ -339,7 +435,9 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
         )}
         {etiquetas.length > 0 && origen !== 'grupos' && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>Solo con estas etiquetas de WhatsApp <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguna = sin filtrar)</span></span>
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
+              Por etiqueta de WhatsApp <Modo valor={modoEtiquetas} onCambiar={setModoEtiquetas} /> <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguna = sin filtrar)</span>
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {etiquetas.map((e) => <Opcion key={e.id} activa={elegidasEtiquetas.includes(e.id)} onClick={() => alternar(elegidasEtiquetas, setElegidasEtiquetas, e.id)}>{e.nombre}</Opcion>)}
             </div>

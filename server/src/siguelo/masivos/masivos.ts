@@ -7,6 +7,7 @@ import { obtenerSesion } from '../../whatsapp/sesiones.js';
 import { marcarEnviadoPorCRM } from '../../whatsapp/mensajes-enviados-por-crm.js';
 import type { FiltroMasivo, MasivoEnvioRow, MasivoRow } from '../tipos.js';
 import { adaptarParaCliente } from './adaptar.js';
+import { leerNivelesPendientes, nivelesPorTelefono, type Nivel } from './nivel.js';
 import { conLimite, enviarConReintento, esConexionCaida, limites } from '../reintento.js';
 import { jidDestino, pareceLid } from '../../whatsapp/destino.js';
 import { cuentasBloqueadas } from '../agencia/bloqueo.js';
@@ -99,11 +100,18 @@ export async function armarDestinatarios(empresaId: string, lineaId: string, fil
 
   // 2. Filtros (etapas, etiquetas, sin "perdidos").
   const etapas = new Set(filtro.etapas || []);
-  let conEtiqueta: Set<string> | null = null;
-  if (filtro.etiquetas?.length) {
-    const filas = await todas((d, h) => db.from('contacto_etiquetas').select('contacto_id').in('etiqueta_id', filtro.etiquetas!).order('contacto_id').order('etiqueta_id').range(d, h));
-    conEtiqueta = new Set(filas.map((f) => f.contacto_id));
-  }
+  const sinEtapas = new Set(filtro.excluir_etapas || []);
+  const conEtiquetas = async (ids: string[]) => {
+    const filas = await todas((d, h) => db.from('contacto_etiquetas').select('contacto_id').in('etiqueta_id', ids).order('contacto_id').order('etiqueta_id').range(d, h));
+    return new Set(filas.map((f) => f.contacto_id));
+  };
+  const conEtiqueta = filtro.etiquetas?.length ? await conEtiquetas(filtro.etiquetas) : null;
+  const excluidosPorEtiqueta = filtro.excluir_etiquetas?.length ? await conEtiquetas(filtro.excluir_etiquetas) : null;
+  // Qué tan interesados están: con "los que tienen chat con este número", lo de ese chat; si no, lo de
+  // todos sus chats. Los que tienen chat sin leer todavía quedan afuera; sin ningún chat: "nada".
+  const niveles = new Set(filtro.niveles || []);
+  const deNivel = niveles.size ? await nivelesPorTelefono(empresaId, filtro.origen === 'chats' ? lineaId : null) : null;
+  const nivelDe = (tel: string): Nivel | null => (deNivel ? deNivel.niveles.get(tel) ?? (deNivel.conChat.has(tel) ? null : 'nada') : null);
   let perdidas = new Set<string>();
   if (filtro.sin_perdidos !== false) {
     const { data } = await db.from('etapas_venta').select('id').eq('empresa_id', empresaId).eq('tipo', 'perdida');
@@ -125,6 +133,12 @@ export async function armarDestinatarios(empresaId: string, lineaId: string, fil
     const c = contactos.get(u.telefono);
     if (etapas.size && (!c?.etapa_id || !etapas.has(c.etapa_id))) continue;
     if (conEtiqueta && (!c || !conEtiqueta.has(c.id))) continue;
+    if (c?.etapa_id && sinEtapas.has(c.etapa_id)) continue;
+    if (c && excluidosPorEtiqueta?.has(c.id)) continue;
+    if (deNivel) {
+      const n = nivelDe(u.telefono);
+      if (!n || !niveles.has(n)) continue;
+    }
     if (conInteres && (!c || !conInteres.has(c.id))) continue;
     if (c?.etapa_id && perdidas.has(c.etapa_id)) continue;
     salida.push({ telefono: u.telefono, nombre: (filtro.origen === 'lista' && u.nombre) || c?.nombre || u.nombre || null, contacto_id: c?.id ?? null });
@@ -392,6 +406,8 @@ export async function armar(m: MasivoRow): Promise<boolean> {
   m.armado_en = ahoraIso;
   let destinatarios: Destinatario[];
   try {
+    // Filtra por qué tan interesados están: primero se leen los chats que escribieron desde que lo programaste.
+    if (m.filtro.niveles?.length) await leerNivelesPendientes(m.empresa_id, m.filtro.origen === 'chats' ? m.linea_id : null);
     destinatarios = await armarDestinatarios(m.empresa_id, m.linea_id, m.filtro);
   } catch (err) {
     await actualizarMasivo(m, { armado_en: null, motivo: `No se pudo armar la lista: ${(err as Error).message}` });
