@@ -9,6 +9,8 @@ import { programarLimpiezaDeEtiquetasHuerfanas, registrarEventosDeEtiquetas } fr
 import { registrarSeguimientoDeEntrega } from './entrega.js';
 import { fueEnviadoPorCRM } from './mensajes-enviados-por-crm.js';
 import { useAuthStateSeguro } from './auth-state.js';
+import { alLlamar } from '../siguelo/llamadas.js';
+import { obtenerEmpresaIdDeLinea } from './empresa.js';
 
 // Cuántas veces seguidas se reintentó reconectar cada línea sin éxito. Con
 // esto evitamos un loop infinito cuando el problema es persistente (ej. un
@@ -195,6 +197,9 @@ export async function iniciarConexion(lineaId: string): Promise<WASocket> {
   sock.ev.on('messaging-history.set', ({ messages }) => {
     if (messages?.length) importarHistorial(messages, lineaId).catch((err) => console.error(`[${lineaId}] Error importando el historial:`, (err as Error).message));
   });
+
+  // SígueloCRM: si un cliente llama y nadie contesta, se le escribe (IA → Ajustes → Acciones).
+  sock.ev.on('call', (llamadas) => alLlamar(lineaId, obtenerEmpresaIdDeLinea, llamadas));
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type === 'append') {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, CheckCheck, FileText, Flame, Mic, Search, User } from 'lucide-react';
+import { AlertCircle, Camera, CheckCheck, FileText, Flame, MessageSquarePlus, Mic, Search, User } from 'lucide-react';
 import { CHIP_LINEA, colorEtiquetaWhatsapp } from '../../lib/tema';
 import { formatoFechaLista, formatoTelefono, inicialesDe, nombreConversacion, tieneNombre } from './utils';
 import { CONSULTA_INICIAL, esOportunidad, type ConsultaBandeja, type Conteos, type Pestana, type ResumenContacto, type UltimoMensaje } from './hooks/useConversaciones';
@@ -20,6 +20,8 @@ interface ListaConversacionesProps {
   colorLinea: (lineaId: string) => string;
   nombreLinea: (lineaId: string) => string;
   compacta: boolean;
+  // SígueloCRM: "Escribir a un número" (un chat nuevo, con la bienvenida si quieres).
+  onNuevoChat?: () => void;
   // SígueloCRM: la lista viene ya filtrada y de a 100 (useConversaciones → siguelo_bandeja).
   consulta: ConsultaBandeja;
   onConsulta: (cambio: Partial<ConsultaBandeja>) => void;
@@ -105,6 +107,7 @@ export default function ListaConversaciones({
   onSeleccionar,
   nombreLinea,
   compacta,
+  onNuevoChat,
   consulta,
   onConsulta,
   conteos,
@@ -178,7 +181,20 @@ export default function ListaConversaciones({
     <div className="shrink-0">
       <div className="px-4 pt-3.5 flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="m-0 disp text-[20px] font-bold" style={{ color: 'var(--fg)' }}>Chats</h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="m-0 disp text-[20px] font-bold" style={{ color: 'var(--fg)' }}>Chats</h2>
+            {onNuevoChat && (
+              <button
+                onClick={onNuevoChat}
+                title="Escribir a un número (y mandarle la bienvenida si quieres)"
+                aria-label="Escribir a un número"
+                className="rounded-full p-1.5 hover:bg-[var(--surface-2)]"
+                style={{ color: 'var(--accent)' }}
+              >
+                <MessageSquarePlus size={18} />
+              </button>
+            )}
+          </div>
           {sinResponder > 0 && (
             <button
               onClick={() => cambiarFiltros({ soloSinResponder: !filtros.soloSinResponder, ...(pestana === 'resueltos' ? { pestana: 'todos' } : {}) })}

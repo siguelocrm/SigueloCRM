@@ -16,6 +16,7 @@ import MenuLateral from './MenuLateral';
 import PaletaComandos from './PaletaComandos';
 import HiloMensajes from './HiloMensajes';
 import PanelContacto from './PanelContacto';
+import NuevoChat from './NuevoChat';
 import LogoEmpresa from '../../components/LogoEmpresa';
 import Contactos from '../contactos/Contactos';
 import RespuestasRapidas from '../respuestas-rapidas/RespuestasRapidas';
@@ -75,6 +76,7 @@ export default function Bandeja() {
   const [temaClaro, setTemaClaro] = useState(() => temaActual() === 'claro');
   const [seccion, setSeccion] = useState('chats');
   const [seleccionada, setSeleccionada] = useState<Conversacion | null>(null);
+  const [nuevoChat, setNuevoChat] = useState(false);
   const [mostrarPanelContacto, setMostrarPanelContacto] = useState(false);
   const [respuestasRapidas, setRespuestasRapidas] = useState<RespuestaRapida[]>([]);
   const [respuestasAutomaticas, setRespuestasAutomaticas] = useState<RespuestaAutomatica[]>([]);
@@ -423,6 +425,28 @@ export default function Bandeja() {
       colorLinea={conv.colorLinea}
       nombreLinea={conv.nombreLinea}
       compacta={!esMovil}
+      onNuevoChat={() => setNuevoChat(true)}
+    />
+  );
+
+  // Escribirle a un número nuevo: cuando sale el mensaje, se abre su chat.
+  const abrirNuevo = async (telefono: string) => {
+    setNuevoChat(false);
+    for (let i = 0; i < 6; i++) {
+      await new Promise((ok) => setTimeout(ok, 800));
+      const c = await conv.buscarConversacion(telefono);
+      if (c) {
+        setSeleccionada(c);
+        return;
+      }
+    }
+  };
+  const ventanaNuevoChat = nuevoChat && (
+    <NuevoChat
+      lineas={conv.lineas}
+      reglasDe={(lineaId) => soloDelNegocio(respuestasAutomaticas, negocios.reglasDeNegocio, negocios.negocioDeLinea[lineaId])}
+      onCerrar={() => setNuevoChat(false)}
+      onListo={abrirNuevo}
     />
   );
 
@@ -463,6 +487,7 @@ export default function Bandeja() {
         {!(seccion === 'chats' && seleccionada) && navInferiorMobile}
         {hojaMas}
         {paleta}
+      {ventanaNuevoChat}
       </div>
     );
   }
@@ -489,6 +514,7 @@ export default function Bandeja() {
         </div>
       </div>
       {paleta}
+      {ventanaNuevoChat}
     </div>
   );
 }

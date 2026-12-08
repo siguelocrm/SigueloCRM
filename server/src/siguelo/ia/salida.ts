@@ -192,6 +192,10 @@ export async function enviarAvisoPrueba(empresaId: string, telefonoCrudo: string
   }
 }
 
+// Lo que te responde a ti (no un aviso nuevo): sale aunque se haya llegado al máximo de avisos del día.
+export const RESPUESTAS_AL_DUENO = new Set(['respuesta', 'asistente', 'pendientes', 'orden']);
+const esRespuestaAlDueno = (referencia: string | null | undefined) => RESPUESTAS_AL_DUENO.has(String(referencia || ''));
+
 // Avisos a tu WhatsApp: los casos que se juntaron salen en un solo mensaje.
 async function enviarAvisos(c: Config, primero: SalidaRow): Promise<void> {
   const { data: todos } = await db
@@ -202,14 +206,19 @@ async function enviarAvisos(c: Config, primero: SalidaRow): Promise<void> {
     .eq('estado', 'pendiente')
     .eq('telefono', primero.telefono)
     .order('creado_en');
-  const pendientes = todos || [];
+  let pendientes = todos || [];
   if (!pendientes.length) return;
+  // Lo que te contesta a ti (la confirmación de un R12, lo que le preguntaste al asistente, tus pendientes, una
+  // orden) no es un aviso: sale siempre y no cuenta para el máximo por día. Antes, al llegar al máximo, tampoco
+  // te llegaba la confirmación de tus respuestas y no sabías si el cliente la había recibido.
   const inicioHoy = new Date(instante(fechaDe(Date.now(), c.zona), '00:00', c.zona)).toISOString();
-  const { data: hoy } = await db.from('siguelo_ia_salida').select('lote').eq('empresa_id', c.ia.empresa_id).eq('origen', 'aviso').eq('estado', 'enviado').gte('cerrado_en', inicioHoy);
-  const enviadosHoy = new Set((hoy || []).map((x) => x.lote)).size;
+  const { data: hoy } = await db.from('siguelo_ia_salida').select('lote, referencia').eq('empresa_id', c.ia.empresa_id).eq('origen', 'aviso').eq('estado', 'enviado').gte('cerrado_en', inicioHoy);
+  const enviadosHoy = new Set((hoy || []).filter((x) => !esRespuestaAlDueno(x.referencia)).map((x) => x.lote)).size;
   if (enviadosHoy >= (c.ia.avisos?.max_dia ?? 30)) {
-    await cerrar(pendientes.map((x) => x.id), { estado: 'cancelado', motivo: `Se llegó al máximo de ${c.ia.avisos.max_dia} avisos de hoy (quedan en la pantalla IA)` });
-    return;
+    const avisos = pendientes.filter((x) => !esRespuestaAlDueno(x.referencia));
+    if (avisos.length) await cerrar(avisos.map((x) => x.id), { estado: 'cancelado', motivo: `Se llegó al máximo de ${c.ia.avisos.max_dia} avisos de hoy (quedan en la pantalla IA)` });
+    pendientes = pendientes.filter((x) => esRespuestaAlDueno(x.referencia));
+    if (!pendientes.length) return;
   }
   const telefono = numeroPersonal(primero.telefono);
   const salida = await salidaParaAviso(c.ia.empresa_id, primero.linea_id, telefono);
@@ -224,7 +233,7 @@ async function enviarAvisos(c: Config, primero: SalidaRow): Promise<void> {
   const lote = pendientes.slice(0, MAX_POR_AVISO);
   const resto = pendientes.length - lote.length;
   // Las respuestas del asistente (lo que le preguntaste por WhatsApp) van tal cual, sin el encabezado de avisos.
-  const soloAsistente = lote.every((x) => x.referencia === 'asistente');
+  const soloAsistente = lote.every((x) => x.referencia === 'asistente' || x.referencia === 'pendientes' || x.referencia === 'orden');
   const texto = soloAsistente
     ? lote.map((x) => x.contenido).join('\n\n')
     : ['🔔 *SígueloCRM*', ...lote.map((x) => x.contenido), resto ? `…y ${resto} más en la pantalla IA del CRM.` : ''].filter(Boolean).join('\n');

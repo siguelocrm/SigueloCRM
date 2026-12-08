@@ -204,6 +204,9 @@ type Contexto = {
   // Reuniones virtuales: los horarios que vio la IA y la que quedó agendada en esta lectura.
   huecos: Hueco[];
   reunion: { texto: string; enlace: string } | null;
+  // La pregunta de este chat que ya te llegó (R12) y todavía no respondiste: no se repite el "déjame consultarlo"
+  // ni se crea otro código cada vez que el cliente escribe.
+  consultando: { id: string; codigo: number; pregunta: string } | null;
 };
 
 async function encolarAviso(x: Contexto, tipo: TipoAviso, motivo: string): Promise<boolean> {
@@ -213,6 +216,30 @@ async function encolarAviso(x: Contexto, tipo: TipoAviso, motivo: string): Promi
   if (!av?.activo || telAviso.length < 7 || !av.tipos?.[tipo]) return false;
   // Una pregunta que solo tú sabes: te llega al momento, con un código para que respondas (R12).
   const esPregunta = tipo === 'pregunta';
+  // Ya te llegó la pregunta de este cliente y no la respondiste: lo nuevo que escribe se suma a esa misma
+  // pregunta (el mismo código) y te avisa como mucho cada 10 minutos, solo si escribió algo con contenido.
+  if (x.consultando && (esPregunta || tipo === 'fuera')) {
+    const nuevo = x.preguntaCliente.trim();
+    const p = x.consultando;
+    if (nuevo && !p.pregunta.includes(nuevo)) {
+      p.pregunta = recortarTexto(`${p.pregunta}\nDespués escribió: ${nuevo}`, 500);
+      await db.from('siguelo_ia_preguntas').update({ pregunta: p.pregunta }).eq('id', p.id);
+    }
+    if (nuevo.length < 12 || Date.now() - (x.lectura.avisado[tipo] || 0) < 10 * MIN) return false;
+    x.lectura.avisado = { ...x.lectura.avisado, [tipo]: Date.now() };
+    const telC = digitos(x.fila.telefono.split('@')[0]);
+    await db.from('siguelo_ia_salida').insert({
+      empresa_id: x.c.ia.empresa_id,
+      contacto_id: x.contacto?.id ?? null,
+      linea_id: av.linea_id || x.fila.linea_id,
+      telefono: telAviso,
+      origen: 'aviso',
+      referencia: tipo,
+      contenido: `• *${x.nombre}*${telC ? ` (+${telC})` : ''} — ${x.negocio.nombre}: sigue esperando tu respuesta y escribió: "${recortarTexto(nuevo, 200)}"\n   ↪️ Es la misma consulta: respóndeme *R${p.codigo} tu respuesta*.`,
+      vence: new Date().toISOString(),
+    });
+    return true;
+  }
   if (Date.now() - (x.lectura.avisado[tipo] || 0) < (esPregunta ? 3 * MIN : REPETIR_AVISO_MS)) return false;
   x.lectura.avisado = { ...x.lectura.avisado, [tipo]: Date.now() };
   const tel = digitos(x.fila.telefono.split('@')[0]);
@@ -270,7 +297,8 @@ async function gestionarRespuesta(x: Contexto, r: ResultadoIA): Promise<string> 
   const noSabe = r.necesita_al_dueno || r.no_pudo;
   // Y no deja la conversación ahí: "Mientras tanto, ¿quieres que te pase los horarios?" (para que siga).
   const seguir = !texto && noSabe && (x.forzado || c.ia.si_no_sabe === 'espera') ? r.seguir.trim() : '';
-  if (!texto && noSabe && c.ia.texto_espera.trim() && (x.forzado || (c.ia.si_no_sabe === 'espera' && Date.now() - ms(x.lectura.espera_enviada) > ESPERA_REPETIR_MS))) {
+  // Si ya le dijiste que lo estás consultando (y no respondiste), no se le repite: ya lo sabe.
+  if (!texto && noSabe && c.ia.texto_espera.trim() && !x.consultando && (x.forzado || (c.ia.si_no_sabe === 'espera' && Date.now() - ms(x.lectura.espera_enviada) > ESPERA_REPETIR_MS))) {
     texto = seguir ? `${c.ia.texto_espera.trim()} ${seguir}` : c.ia.texto_espera.trim();
     espera = true;
   } else if (!texto && seguir) {
@@ -290,6 +318,7 @@ async function gestionarRespuesta(x: Contexto, r: ResultadoIA): Promise<string> 
   const reunion = x.reunion;
   if (!texto && !respuestas.length && !grupo && !curso && !bot && !mapa && !(otro && lineaOtro) && !reunion) {
     if (!noSabe) return `no le respondió: la IA no vio nada que contestar${r.resumen ? ` (${r.resumen})` : ''}`;
+    if (x.consultando) return `no le respondió: ya le dijo que lo está consultando (R${x.consultando.codigo}); espera tu respuesta`;
     const yaEspero = c.ia.si_no_sabe === 'espera' && c.ia.texto_espera.trim() && Date.now() - ms(x.lectura.espera_enviada) <= ESPERA_REPETIR_MS;
     return `no le respondió porque no tiene esa información en la ficha${yaEspero ? ' (el "déjame consultarlo" ya se le mandó hace poco)' : c.ia.si_no_sabe === 'avisar' ? ' (en Ajustes está "No responde y te avisa")' : ''}: respóndele tú o agrega el dato en Negocios`;
   }
@@ -565,6 +594,15 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     datosAulaParaIA(empresaId, negocio.id),
   ]);
   const nombre = contacto?.nombre?.trim() || fila.telefono.split('@')[0];
+  const { data: consultando } = await db
+    .from('siguelo_ia_preguntas')
+    .select('id, codigo, pregunta')
+    .eq('conversacion_id', fila.conversacion_id)
+    .eq('estado', 'esperando')
+    .gte('creado_en', new Date(Date.now() - 24 * HORA).toISOString())
+    .order('creado_en', { ascending: false })
+    .limit(1)
+    .maybeSingle();
   // Reuniones virtuales: los horarios libres y la que ya tiene este cliente.
   const cfgReuniones = reunionesActivas(negocio.reuniones) ? negocio.reuniones : null;
   const [huecos, yaTiene] = cfgReuniones ? await Promise.all([huecosLibres(empresaId, cfgReuniones, c.zona), reunionDe(contacto?.id ?? null)]) : [[], null];
@@ -587,6 +625,7 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     reuniones: cfgReuniones
       ? { duracion: duracionDe(cfgReuniones), conEnlace: !!cfgReuniones.enlace?.trim(), huecos: huecos.map((h) => ({ id: String(h.inicio), dia: h.dia, hora: h.hora })), actual: yaTiene ? textoReunion(yaTiene.inicio, c.zona) : null }
       : undefined,
+    consultando: consultando?.pregunta ?? null,
   };
   const conRespuesta = forzado || c.ia.modo !== 'apagado';
   const { mensajes: prompt, ids: mapa } = armarMensajes(datos, conRespuesta);
@@ -638,6 +677,7 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     atrasado,
     huecos,
     reunion: null,
+    consultando: consultando ? { id: consultando.id, codigo: Number(consultando.codigo), pregunta: String(consultando.pregunta || '') } : null,
   };
   const hechos = await aplicar(x, r);
   await guardar({ ...leido, resumen: r.resumen || lectura.resumen, interes: r.interes || lectura.interes, atencion: lectura.atencion, avisado: lectura.avisado, espera_enviada: lectura.espera_enviada });

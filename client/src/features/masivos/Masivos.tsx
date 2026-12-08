@@ -17,7 +17,9 @@ type Masivo = {
   nombre: string;
   linea_id: string;
   textos: string[];
+  empresa_id?: string;
   media_tipo: 'imagen' | 'pdf' | null;
+  media_url?: string | null;
   media_nombre: string | null;
   estado: Estado;
   inicia_en: string;

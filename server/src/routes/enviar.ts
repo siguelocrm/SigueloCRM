@@ -7,6 +7,7 @@ import { supabase } from '../supabase/client.js';
 import { conTarjetaDeGrupo } from '../siguelo/linkDeGrupo.js';
 import { jidDestino } from '../whatsapp/destino.js';
 import { conNumero } from '../siguelo/usuarios/proteger.js';
+import { respondidaEnElChat } from '../siguelo/ia/preguntas.js';
 
 export const enviarRouter = Router();
 
@@ -74,6 +75,8 @@ enviarRouter.post('/enviar', ...conNumero((req) => req.body?.linea_id), async (r
       // server/src/whatsapp/entrega.ts.
       whatsapp_id: resultado?.key?.id || null,
     });
+    // SígueloCRM: le respondió una persona desde la Bandeja: su pregunta (R12) ya no queda esperando.
+    await respondidaEnElChat(conversacion.id, 'bandeja').catch(() => 0);
 
     res.json({ ok: true });
   } catch (err) {

@@ -24,7 +24,7 @@ export interface AjustesIA {
   max_respuestas_dia: number;
   max_consultas_dia: number;
   pausa_si_escribes_min: number;
-  acciones: { mover_etapa: boolean; no_quiere_mas: boolean; respuestas_rapidas: boolean; pases: boolean; grupos: boolean };
+  acciones: { mover_etapa: boolean; no_quiere_mas: boolean; respuestas_rapidas: boolean; pases: boolean; grupos: boolean; llamadas?: { activo: boolean; texto: string } };
   avisos: { activo: boolean; telefono: string; linea_id: string | null; tipos: Partial<Record<TipoAviso | 'pago' | 'redes', boolean>>; max_dia: number; juntar_min: number };
 }
 
@@ -101,3 +101,5 @@ export const ajustesIAPorDefecto = (empresaId: string): AjustesIA => ({
   acciones: { mover_etapa: true, no_quiere_mas: true, respuestas_rapidas: true, pases: true, grupos: true },
   avisos: { activo: false, telefono: '', linea_id: null, tipos: { fuera: true, compro: true, pregunta: true, molesto: true, humano: true, otro: false }, max_dia: 30, juntar_min: 5 },
 });
+
+export const TEXTO_LLAMADA = 'Disculpa, en este momento no podemos atender llamadas 🙏 Cuéntanos por aquí tu duda o consulta y te respondemos enseguida.';

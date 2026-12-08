@@ -40,9 +40,16 @@ const VIRTUALES = {
     import { useConversaciones } from './features/bandeja/hooks/useConversaciones';
     import { createElement } from 'react';
     // en minúscula: así React Refresh no lo toma como componente del archivo virtual
+    import NuevoChat from './features/bandeja/NuevoChat';
+    import { useState as usarEstado } from 'react';
+    const reglasBanco = [
+      { id: 'rb1', nombre: 'Bienvenida', palabra_clave: 'hola', disparador: 'primer_mensaje', pasos: [], tipo: 'rapida' },
+      { id: 'rb2', nombre: 'Info de cursos', palabra_clave: 'cursos', disparador: 'palabra_clave', pasos: [], tipo: 'rapida' },
+    ];
     function bancoBandeja() {
       const conv = useConversaciones({ id: 'u1', empresa_id: 'e1', rol: 'dueno', nombre: 'Gus' });
-      return <div style={{ display: 'flex', height: '100%', width: '100%' }}><ListaConversaciones conversaciones={conv.conversaciones} ultimosMensajes={conv.ultimosMensajes} lineas={conv.lineas} etiquetasPorTelefono={conv.etiquetasPorTelefono} contactoPorTelefono={conv.contactoPorTelefono} pendientes={conv.pendientes} ultimoDelCliente={conv.ultimoDelCliente} esVendedor={false} miId="u1" seleccionadaId="b2" onSeleccionar={() => {}} colorLinea={conv.colorLinea} nombreLinea={conv.nombreLinea} compacta={true} consulta={conv.consulta} onConsulta={conv.setConsulta} conteos={conv.conteos} etiquetasDisponibles={conv.etiquetasDisponibles} hayMas={conv.hayMas} cargando={conv.cargando} cargandoMas={conv.cargandoMas} onCargarMas={conv.cargarMas} aviso={conv.aviso} /><div style={{ flex: 1 }} /></div>;
+      const [nuevo, setNuevo] = usarEstado(new URLSearchParams(location.search).get('nuevo') === '1');
+      return <div style={{ display: 'flex', height: '100%', width: '100%' }}>{nuevo && <NuevoChat lineas={conv.lineas} reglasDe={() => reglasBanco} onCerrar={() => setNuevo(false)} onListo={() => setNuevo(false)} />}<ListaConversaciones onNuevoChat={() => setNuevo(true)} conversaciones={conv.conversaciones} ultimosMensajes={conv.ultimosMensajes} lineas={conv.lineas} etiquetasPorTelefono={conv.etiquetasPorTelefono} contactoPorTelefono={conv.contactoPorTelefono} pendientes={conv.pendientes} ultimoDelCliente={conv.ultimoDelCliente} esVendedor={false} miId="u1" seleccionadaId="b2" onSeleccionar={() => {}} colorLinea={conv.colorLinea} nombreLinea={conv.nombreLinea} compacta={true} consulta={conv.consulta} onConsulta={conv.setConsulta} conteos={conv.conteos} etiquetasDisponibles={conv.etiquetasDisponibles} hayMas={conv.hayMas} cargando={conv.cargando} cargandoMas={conv.cargandoMas} onCargarMas={conv.cargarMas} aviso={conv.aviso} /><div style={{ flex: 1 }} /></div>;
     }
     const q = new URLSearchParams(location.search);
     if (q.get('tema') === 'claro') document.documentElement.dataset.theme = 'light';

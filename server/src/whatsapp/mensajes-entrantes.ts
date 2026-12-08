@@ -6,6 +6,7 @@ import { obtenerEmpresaIdDeLinea } from './empresa.js';
 import { buscarContactoPorLid, registrarLidDeContacto } from './contactos.js';
 import { intentarResponderAutomaticamente } from './bot-automatico.js';
 import { guardarOrigenDeAnuncio } from './origen-anuncio.js';
+import { respondidaEnElChat } from '../siguelo/ia/preguntas.js';
 import { marcarOrigen } from '../siguelo/origen.js';
 import { mensajeNuevo } from '../siguelo/eventos.js';
 
@@ -290,6 +291,8 @@ export async function procesarMensajeSaliente(msg: WAMessage, lineaId: string): 
     whatsapp_id: msg.key.id || null,
   }).select('id').maybeSingle();
   await marcarOrigen(guardado?.id, 'telefono'); // SígueloCRM: en el chat se ve "desde el teléfono"
+  // SígueloCRM: si le respondiste desde el teléfono, su pregunta (R12) ya no queda esperando.
+  if (!errorMensaje) await respondidaEnElChat(conversacion.id, 'telefono').catch(() => 0);
 
   if (errorMensaje) {
     console.error('Error guardando mensaje saliente (desde el teléfono):', errorMensaje.message);

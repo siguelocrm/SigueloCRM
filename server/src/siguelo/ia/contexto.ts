@@ -37,6 +37,8 @@ export type DatosContexto = {
   aprendido?: string;
   // Reuniones virtuales: los horarios libres (id = inicio en ms) y la que ya tiene el cliente.
   reuniones?: { duracion: number; conEnlace: boolean; huecos: { id: string; dia: string; hora: string }[]; actual: string | null };
+  // Lo que ya le dijiste que ibas a consultar con el encargado y todavía no te respondieron.
+  consultando?: string | null;
 };
 
 export type ResultadoIA = {
@@ -314,12 +316,15 @@ ${huecos || '(no hay horarios libres en los próximos días)'}
   }`;
 
   const quien = { cliente: 'Cliente', nosotros: 'Nosotros', automatico: 'Nosotros (mensaje automático)' };
+  const consulta = d.consultando?.trim()
+    ? `\n\nYA LE DIJISTE QUE LO ESTÁS CONSULTANDO: a este cliente ya le dijiste que ibas a consultar con el encargado "${d.consultando.trim()}" y todavía no respondieron. No le vuelvas a decir que lo vas a consultar ni le repitas ese mensaje (ya lo sabe). Si insiste con lo mismo, "necesita_al_dueno": true y no escribas nada (el sistema le avisa otra vez al encargado). Si pregunta otra cosa que sí sabes, respóndela normalmente.`
+    : '';
   const usuario = `Fecha y hora actual: ${d.ahora}
 Etapa actual del cliente: ${d.etapaActual ? `${idDe(ids.etapas, d.etapaActual) ?? '?'} ("${d.etapas.find((x) => x.id === d.etapaActual)?.nombre ?? 'otra'}")` : 'ninguna'}
 Nombre en WhatsApp: ${d.nombreCliente || '(sin nombre)'}
 
 CONVERSACIÓN (la más antigua primero):
-${d.conversacion.map((m) => `[${m.cuando}] ${quien[m.quien]}: ${m.texto}`).join('\n') || '(sin mensajes)'}`;
+${d.conversacion.map((m) => `[${m.cuando}] ${quien[m.quien]}: ${m.texto}`).join('\n') || '(sin mensajes)'}${consulta}`;
 
   return { mensajes: [{ role: 'system', content: sistema }, { role: 'user', content: usuario }], ids };
 }

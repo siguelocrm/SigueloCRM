@@ -5,7 +5,7 @@ import { llamarBackend } from '../../lib/backend';
 import { TEXTO_PRIMARIO, TEXTO_SECUNDARIO, TEXTO_TERCIARIO } from '../../lib/tema';
 import { Boton, Interruptor, Tarjeta, useToast } from '../../components/ui';
 import { claseCampo, estiloArea, estiloCampo } from '../seguimiento/estilos';
-import { ESTILO, TIPOS_AVISO, type AjustesIA as Ajustes, type ModoIA, type TipoAviso } from './tipos';
+import { ESTILO, TEXTO_LLAMADA, TIPOS_AVISO, type AjustesIA as Ajustes, type ModoIA, type TipoAviso } from './tipos';
 
 function Bloque({ icono: Icono, titulo, children }: { icono: typeof Clock; titulo: string; children: ReactNode }) {
   return (
@@ -242,6 +242,23 @@ export default function AjustesIA({ ajustes, existe, lineas, puedeEditar, onGuar
         <Fila texto="Mandar respuestas rápidas (cada una, una sola vez por cliente)" activo={b.acciones.respuestas_rapidas} onCambiar={(v) => setB({ ...b, acciones: { ...b.acciones, respuestas_rapidas: v } })} deshabilitado={!puedeEditar} />
         <Fila texto="Pasar al cliente a otra sucursal (si acepta)" activo={b.acciones.pases} onCambiar={(v) => setB({ ...b, acciones: { ...b.acciones, pases: v } })} deshabilitado={!puedeEditar} />
         <Fila texto="Invitar a grupos de WhatsApp (solo manda el link, si acepta)" activo={b.acciones.grupos} onCambiar={(v) => setB({ ...b, acciones: { ...b.acciones, grupos: v } })} deshabilitado={!puedeEditar} />
+        <Fila
+          texto="Si un cliente llama y nadie contesta, le escribe por el chat (una vez cada 6 horas)"
+          activo={!!b.acciones.llamadas?.activo}
+          onCambiar={(v) => setB({ ...b, acciones: { ...b.acciones, llamadas: { texto: b.acciones.llamadas?.texto || TEXTO_LLAMADA, activo: v } } })}
+          deshabilitado={!puedeEditar}
+        />
+        {b.acciones.llamadas?.activo && (
+          <textarea
+            value={b.acciones.llamadas.texto}
+            disabled={!puedeEditar}
+            rows={2}
+            onChange={(e) => setB({ ...b, acciones: { ...b.acciones, llamadas: { activo: true, texto: e.target.value } } })}
+            aria-label="Mensaje para las llamadas perdidas"
+            className={`${claseCampo} font-normal resize-y`}
+            style={estiloArea}
+          />
+        )}
       </Bloque>
 
       <Bloque icono={Clock} titulo="Cuándo y cuánto responde">

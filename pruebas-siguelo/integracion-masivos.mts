@@ -255,18 +255,21 @@ paso('si WhatsApp no responde, el envío no se traba: vuelve a la fila y sale de
   await vueltas(3, 61_000);
   assert.equal(enviados.length, antes, 'el máximo por día nuevo vale enseguida: no sale nada más hoy');
   // Lo subes otra vez: sigue, y con el mensaje nuevo.
-  await pg.query(`update siguelo_masivos set maximo_diario = 1000 where id = $1`, [me]);
+  // Y le pones una imagen: sale desde el próximo, con el texto como leyenda.
+  await pg.query(`update siguelo_masivos set maximo_diario = 1000, media_tipo = 'imagen', media_url = 'https://x/nueva.jpg', media_nombre = 'nueva.jpg' where id = $1`, [me]);
   await vueltas(2, 61_000);
   const nuevos = enviados.slice(antes).map((e) => e.texto);
   assert.ok(nuevos.length >= 1, 'al subir el máximo, sigue');
   assert.ok(nuevos.every((t) => /^Texto nuevo Persona/.test(t)), 'el mensaje nuevo sale desde el próximo');
+  assert.ok(enviados.slice(antes).every((e) => e.imagen === 'https://x/nueva.jpg'), 'con la imagen nueva');
+  assert.ok(enviados.slice(0, antes).every((e) => !e.imagen), 'lo que ya salió, sin imagen');
   assert.ok(enviados.slice(0, antes).every((e) => /^Texto viejo/.test(e.texto)), 'lo que ya salió no cambia');
   const r = await masivo(me);
   assert.ok(['enviando', 'terminado'].includes(r.estado), 'sigue donde iba');
   await pg.query(`update siguelo_masivos set estado = 'cancelado' where id = $1`, [me]);
   enviados.length = 0;
 }
-paso('cambiar un envío en marcha: el mensaje y el ritmo nuevos valen desde el próximo; lo enviado no cambia');
+paso('cambiar un envío en marcha: el mensaje, la imagen y el ritmo nuevos valen desde el próximo; lo enviado no cambia');
 
 // ---------- Dos masivos del mismo número a la vez: uno a personas y otro a grupos ----------
 {

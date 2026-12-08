@@ -8,6 +8,7 @@ import type { IaRow } from '../tipos.js';
 import { recortarTexto } from '../textos.js';
 import { transcribirAudios } from './audios.js';
 import { conversar } from './asistente.js';
+import { ejecutarOrden, esOrden, listarPendientes, pideMandarAlgo, pidePendientes } from './ordenes.js';
 
 // Lo que la IA no sabe te lo pregunta por WhatsApp con un código ("R12"). Cuando
 // le respondes "R12 tu respuesta" (o solo tu respuesta, si hay una sola pregunta
@@ -116,6 +117,13 @@ async function usarRespuesta(c: Config, lineaDueno: string, texto: string, telDu
   }
   if (!p || !respuesta) return false;
 
+  // "R12 mándale los horarios": se le manda la respuesta rápida o la regla del bot que pediste (no se aprende).
+  if (cod && pideMandarAlgo(respuesta) && p.conversacion_id) {
+    await ejecutarOrden(c, lineaDueno, respuesta, telDueno, { telefono: p.telefono, linea_id: p.linea_id, conversacion_id: p.conversacion_id, contacto_id: p.contacto_id, nombre: p.nombre });
+    await db.from('siguelo_ia_preguntas').update({ estado: 'respondida', respuesta, respondido_en: new Date().toISOString() }).eq('id', p.id);
+    return true;
+  }
+
   const { data: negocio } = p.negocio_id ? await db.from('siguelo_negocios').select('nombre').eq('id', p.negocio_id).maybeSingle() : { data: null };
   // Lo último del chat, para que la respuesta encaje con lo que se habló mientras tanto.
   const { data: ultimos } = p.conversacion_id
@@ -191,6 +199,17 @@ export async function leerDueno(c: Config, conversacionId: string, lineaId: stri
   const preguntas: string[] = [];
   for (const m of mensajes || []) {
     if ((m.tipo !== 'texto' && m.tipo !== 'audio') || !m.contenido?.trim()) continue;
+    const t = String(m.contenido);
+    // "pendientes": tus preguntas sin responder, en un solo mensaje.
+    if (pidePendientes(t)) {
+      await listarPendientes(c, lineaId, t, telDueno);
+      continue;
+    }
+    // "mándale los horarios al 70000000": se lo manda a ese cliente.
+    if (!/^\s*R\s?\d/i.test(t) && esOrden(t)) {
+      await ejecutarOrden(c, lineaId, t, telDueno);
+      continue;
+    }
     const paraCliente = await usarRespuesta(c, lineaId, String(m.contenido), telDueno);
     if (!paraCliente && !esAcuse(m.contenido)) preguntas.push(m.contenido.trim());
   }

@@ -278,6 +278,26 @@ npm test
 - **Masivo a cada persona de un grupo** (origen `miembros`, `miembrosDeGrupos` en masivos.ts): un mensaje privado a cada
   participante de los grupos elegidos (`groupMetadata`), sin este número; usa `phoneNumber` si viene, si no el LID. Los filtros
   de siempre aplican; no se publica en el grupo. La pantalla avisa del riesgo (gente a la que quizás nunca le escribiste).
+- **Confirmaciones de R12 siempre llegan** (`enviarAvisos` en ia/salida.ts): lo que te responde a ti (referencias
+  `respuesta`, `asistente`, `pendientes`, `orden`) no cuenta para `avisos.max_dia` y sale aunque se haya llegado al máximo.
+  Antes, con muchas preguntas, al pasar los 30 avisos del día se cancelaban también las confirmaciones.
+- **"Déjame consultarlo" una sola vez** (lector.ts, `Contexto.consultando`): si el chat tiene una pregunta `esperando`
+  (24 h), no se repite el texto de espera ni se crea otro código; lo nuevo que escribe el cliente se suma a esa pregunta
+  y te llega un recordatorio con el mismo código (como mucho cada 10 min). La IA lo sabe por el prompt (`consultando`).
+- **Respondiste directo en el chat** (`ia/preguntas.ts → respondidaEnElChat`): un mensaje desde el teléfono del
+  negocio (`procesarMensajeSaliente`) o desde la Bandeja (`/enviar`) cierra las preguntas `esperando` de ese chat.
+- **Órdenes desde tu WhatsApp** (`ia/ordenes.ts`, llamadas desde `leerDueno`): "pendientes" (o "pendientes de Cercado")
+  lista las preguntas sin responder (72 h) con sus códigos; "mándale los horarios y la bienvenida al 7…" / "dile al 7…
+  que…" (empieza con el verbo; el número antes del "que") deja en `siguelo_ia_salida` la respuesta rápida, la regla del bot
+  o el texto, por el número del chat del cliente (o el que nombres; un encargado solo usa los de su negocio) y te confirma.
+  "R12 mándale los horarios" hace lo mismo con el cliente de esa pregunta (no se aprende).
+- **Llamadas perdidas** (`siguelo/llamadas.ts`, evento `call` en whatsapp/conexion.ts): offer → timeout/reject/terminate
+  sin `accept` = no contestada; si `siguelo_ia.acciones.llamadas.activo`, le escribe `acciones.llamadas.texto` (una vez
+  cada 6 h por cliente y número; referencia `llamada`). Se activa en IA → Ajustes → Qué puede hacer. Si WhatsApp no
+  avisara el `accept` de una llamada contestada en el teléfono, también le escribiría: revisar con una llamada real.
+- **Escribir a un número** (Bandeja, `NuevoChat.tsx`, botón junto a "Chats"): número, desde qué número, mensaje y una
+  respuesta automática opcional (la bienvenida viene elegida); usa `/enviar` y `/respuestas-automaticas/:id/disparar`.
+- **Editar masivo: imagen o PDF** también (`media_tipo`/`media_url`/`media_nombre` en la acción `editar`).
 - **Varios masivos del mismo número a la vez** (`procesarMasivos`/`enviarUno` en masivos.ts): cada masivo tiene su propio
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
   así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día

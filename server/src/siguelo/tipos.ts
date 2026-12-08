@@ -190,7 +190,15 @@ export type BotNegocioRow = { regla_id: string; negocio_id: string };
 export type ModoIA = 'apagado' | 'borrador' | 'automatico';
 export type TipoAviso = 'fuera' | 'compro' | 'pregunta' | 'molesto' | 'humano' | 'otro';
 export type EstiloIA = { tono: string; trato: string; emojis: string; largo: string; saltos: string; usar_nombre: boolean };
-export type AccionesIA = { mover_etapa: boolean; no_quiere_mas: boolean; respuestas_rapidas: boolean; pases: boolean; grupos: boolean };
+export type AccionesIA = {
+  mover_etapa: boolean;
+  no_quiere_mas: boolean;
+  respuestas_rapidas: boolean;
+  pases: boolean;
+  grupos: boolean;
+  // Si un cliente te llama y nadie contesta, le escribe este mensaje (una vez cada 6 horas por cliente).
+  llamadas?: { activo: boolean; texto: string };
+};
 export type AvisosIA = {
   activo: boolean;
   telefono: string;
