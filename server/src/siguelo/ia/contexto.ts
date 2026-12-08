@@ -317,7 +317,7 @@ ${huecos || '(no hay horarios libres en los próximos días)'}
 
   const quien = { cliente: 'Cliente', nosotros: 'Nosotros', automatico: 'Nosotros (mensaje automático)' };
   const consulta = d.consultando?.trim()
-    ? `\n\nYA LE DIJISTE QUE LO ESTÁS CONSULTANDO: a este cliente ya le dijiste que ibas a consultar con el encargado "${d.consultando.trim()}" y todavía no respondieron. No le vuelvas a decir que lo vas a consultar ni le repitas ese mensaje (ya lo sabe). Si insiste con lo mismo, "necesita_al_dueno": true y no escribas nada (el sistema le avisa otra vez al encargado). Si pregunta otra cosa que sí sabes, respóndela normalmente.`
+    ? `\n\nYA LE DIJISTE QUE LO ESTÁS CONSULTANDO: a este cliente ya le dijiste que ibas a consultar con el encargado "${d.consultando.trim()}" y todavía no respondieron. No le repitas ese mensaje (ya lo sabe), pero SIGUE LA CONVERSACIÓN como siempre: todo lo demás que pregunte o responda (un "sí" a lo que le ofreciste, sus datos, otra duda que está en la ficha) contéstalo normalmente con "puede_responder": true. Si vuelve a preguntar por eso mismo o pregunta si ya hay respuesta, dile con tus palabras, en una línea, que todavía lo estás viendo con el encargado y ofrécele algo que sí sabes ("puede_responder": true, "necesita_al_dueno": true para que el sistema le recuerde al encargado).`
     : '';
   const usuario = `Fecha y hora actual: ${d.ahora}
 Etapa actual del cliente: ${d.etapaActual ? `${idDe(ids.etapas, d.etapaActual) ?? '?'} ("${d.etapas.find((x) => x.id === d.etapaActual)?.nombre ?? 'otra'}")` : 'ninguna'}

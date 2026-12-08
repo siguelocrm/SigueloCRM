@@ -284,6 +284,9 @@ npm test
 - **"Déjame consultarlo" una sola vez** (lector.ts, `Contexto.consultando`): si el chat tiene una pregunta `esperando`
   (24 h), no se repite el texto de espera ni se crea otro código; lo nuevo que escribe el cliente se suma a esa pregunta
   y te llega un recordatorio con el mismo código (como mucho cada 10 min). La IA lo sabe por el prompt (`consultando`).
+  Mientras espera, la conversación sigue: el prompt le pide responder todo lo demás normalmente, y solo ve la pregunta
+  original (sin los "Después escribió", que la hacían callarse con todo). Si no tiene nada más que decir, sale un
+  "Sigo consultándolo 🙏" como mucho cada `SIGO_CONSULTANDO_MS` (15 min). Antes de esto se quedaba callada hasta tu respuesta.
 - **Respondiste directo en el chat** (`ia/preguntas.ts → respondidaEnElChat`): un mensaje desde el teléfono del
   negocio (`procesarMensajeSaliente`) o desde la Bandeja (`/enviar`) cierra las preguntas `esperando` de ese chat.
 - **Órdenes desde tu WhatsApp** (`ia/ordenes.ts`, llamadas desde `leerDueno`): "pendientes" (o "pendientes de Cercado")

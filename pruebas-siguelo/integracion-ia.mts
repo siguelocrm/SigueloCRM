@@ -902,6 +902,32 @@ await avisosConCupo(30);
   assert.equal(suyas.length, 1, 'no crea otro código');
   assert.match(suyas[0].pregunta, /lectoescritura para inicial\?\nDespués escribió: ¿Me confirma por favor\? Es para mi hija de 5 años/);
   assert.match(aMi().at(-1)!, new RegExp(`Tito.*sigue esperando tu respuesta[\\s\\S]*hija de 5 años[\\s\\S]*R${codTito} tu respuesta`), 'te recuerda la misma pregunta, con el mismo código');
+  // Mientras espera tu respuesta, la conversación sigue: lo demás lo responde normalmente.
+  await escribe(tito.conv, 'Sí, pásame los horarios de ajedrez');
+  avanzar(MIN);
+  responder = (l) => {
+    assert.match(l.usuario, /SIGUE LA CONVERSACIÓN/, 'la IA sabe que tiene que seguir conversando');
+    assert.ok(!/Después escribió/.test(l.usuario), 'solo ve lo que preguntó, no todo lo que escribió después');
+    return { resumen: 'Pide horarios', puede_responder: true, respuesta: 'Ajedrez es lunes y miércoles de 15:00 a 16:30 😊' };
+  };
+  await leerPendientes(await config());
+  await salida();
+  assert.equal(deTito().at(-1), 'Ajedrez es lunes y miércoles de 15:00 a 16:30 😊', 'le sigue respondiendo mientras esperas');
+  // Si vuelve a insistir y la IA no tiene nada más que decirle: un "sigo consultándolo" (no lo deja sin respuesta).
+  avanzar(16 * MIN);
+  await escribe(tito.conv, '¿Y lo de lectoescritura?');
+  avanzar(MIN);
+  responder = () => noSabe;
+  await leerPendientes(await config());
+  await salida();
+  assert.match(String(deTito().at(-1)), /^Sigo consultándolo 🙏/, 'no queda sin respuesta');
+  const nTito = deTito().length;
+  avanzar(2 * MIN);
+  await escribe(tito.conv, '¿?');
+  avanzar(MIN);
+  await leerPendientes(await config());
+  await salida();
+  assert.equal(deTito().length, nTito, 'el "sigo consultándolo" no se repite en cada mensaje');
   // Se llegó al máximo de avisos del día: igual te llega la confirmación de tu respuesta.
   await avisosConCupo(1);
   await escribe(yo.conv, `R${codTito} Sí, desde los 4 años`);
@@ -923,7 +949,7 @@ await avisosConCupo(30);
   await pg.query(`update siguelo_ia_preguntas set estado = 'respondida'`);
   await avisosConCupo(30);
 }
-paso('si ya le dijo que lo está consultando, no se lo repite ni crea otro código (te recuerda el mismo); tu confirmación llega aunque se llegue al máximo de avisos');
+paso('si ya le dijo que lo está consultando, no se lo repite ni crea otro código (te recuerda el mismo), pero la conversación sigue; tu confirmación llega aunque se llegue al máximo de avisos');
 
 // ---------- Le respondes directo desde el teléfono (o la Bandeja): su pregunta deja de estar pendiente ----------
 {

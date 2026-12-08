@@ -33,6 +33,10 @@ const QUIETO_SEG = 20; // deja que el cliente termine de escribir (suelen mandar
 const NO_RESPONDER_VIEJOS_MS = 2 * HORA; // no se contestan mensajes viejos
 const REPETIR_AVISO_MS = 6 * HORA; // el mismo tipo de aviso del mismo cliente, como mucho cada 6 h
 const ESPERA_REPETIR_MS = 2 * MIN; // el "déjame consultarlo": no dos veces seguidas en 2 min (así el cliente nunca queda sin nada)
+// Ya le dijo que lo está consultando y no hay otra cosa que decirle: un "sigo consultándolo" corto, como mucho
+// cada 15 min (así no queda sin respuesta, pero tampoco se le repite lo mismo en cada mensaje).
+export const SIGO_CONSULTANDO_MS = 15 * MIN;
+const sigoConsultando = (trato?: string) => `Sigo consultándolo 🙏 Apenas tenga la respuesta ${trato === 'usted' ? 'le' : 'te'} escribo.`;
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() || 0 : 0);
 const digitos = (t: string | null | undefined) => String(t || '').replace(/\D/g, '');
 
@@ -304,6 +308,10 @@ async function gestionarRespuesta(x: Contexto, r: ResultadoIA): Promise<string> 
   } else if (!texto && seguir) {
     // El "déjame consultarlo" ya salió hace poco: no se repite, pero la conversación sigue.
     texto = seguir;
+  } else if (!texto && noSabe && x.consultando && (x.forzado || (c.ia.si_no_sabe === 'espera' && Date.now() - ms(x.lectura.espera_enviada) > SIGO_CONSULTANDO_MS))) {
+    // Ya le dijo que lo está consultando y la IA no tiene otra cosa que decirle: no queda sin respuesta.
+    texto = sigoConsultando(c.ia.estilo?.trato);
+    espera = true;
   }
   const ac = c.ia.acciones;
   const respuestas = ac.respuestas_rapidas ? x.respuestas.filter((rr) => r.respuestas_rapidas.includes(rr.id)) : [];
@@ -318,7 +326,7 @@ async function gestionarRespuesta(x: Contexto, r: ResultadoIA): Promise<string> 
   const reunion = x.reunion;
   if (!texto && !respuestas.length && !grupo && !curso && !bot && !mapa && !(otro && lineaOtro) && !reunion) {
     if (!noSabe) return `no le respondió: la IA no vio nada que contestar${r.resumen ? ` (${r.resumen})` : ''}`;
-    if (x.consultando) return `no le respondió: ya le dijo que lo está consultando (R${x.consultando.codigo}); espera tu respuesta`;
+    if (x.consultando) return `no le respondió: hace menos de 15 min le dijo que lo sigue consultando (R${x.consultando.codigo}); espera tu respuesta`;
     const yaEspero = c.ia.si_no_sabe === 'espera' && c.ia.texto_espera.trim() && Date.now() - ms(x.lectura.espera_enviada) <= ESPERA_REPETIR_MS;
     return `no le respondió porque no tiene esa información en la ficha${yaEspero ? ' (el "déjame consultarlo" ya se le mandó hace poco)' : c.ia.si_no_sabe === 'avisar' ? ' (en Ajustes está "No responde y te avisa")' : ''}: respóndele tú o agrega el dato en Negocios`;
   }
@@ -625,7 +633,8 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     reuniones: cfgReuniones
       ? { duracion: duracionDe(cfgReuniones), conEnlace: !!cfgReuniones.enlace?.trim(), huecos: huecos.map((h) => ({ id: String(h.inicio), dia: h.dia, hora: h.hora })), actual: yaTiene ? textoReunion(yaTiene.inicio, c.zona) : null }
       : undefined,
-    consultando: consultando?.pregunta ?? null,
+    // Solo lo que preguntó (no lo que escribió después): si no, la IA cree que todo es parte de la consulta y se calla.
+    consultando: consultando?.pregunta ? String(consultando.pregunta).split('\nDespués escribió:')[0] : null,
   };
   const conRespuesta = forzado || c.ia.modo !== 'apagado';
   const { mensajes: prompt, ids: mapa } = armarMensajes(datos, conRespuesta);
