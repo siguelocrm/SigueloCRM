@@ -379,6 +379,8 @@ paso('a cada persona de un grupo: mensaje privado (sin tu número, sin repetir, 
   assert.deepEqual(await conNivel(['decidiendo']), ['59170000063', '59170000066'], 'casi se inscriben');
   assert.deepEqual(await conNivel(['inscrito']), ['59170000064'], 'ya se inscribieron');
   assert.deepEqual(await conNivel(['interes', 'decidiendo']), ['59170000062', '59170000063', '59170000066'], 'varios niveles a la vez');
+  // "A todos menos los que ya se inscribieron" (la pantalla manda los otros tres niveles).
+  assert.deepEqual(await conNivel(['nada', 'interes', 'decidiendo']), ['59170000061', '59170000062', '59170000063', '59170000065', '59170000066'], 'a todos menos los inscritos');
   assert.deepEqual(await conNivel(['decidiendo'], { excluir_etapas: [segunda] }), ['59170000063'], 'menos los de una etapa');
   assert.deepEqual(await conNivel([], { excluir_etiquetas: [etq] }), ['59170000061', '59170000062', '59170000064', '59170000065', '59170000066'], 'menos los de una etiqueta');
   assert.deepEqual(await conNivel([], { etapas: [segunda] }), ['59170000066'], '"solo estas etapas" sigue igual');

@@ -118,6 +118,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
   const [modoEtapas, setModoEtapas] = useState<'solo' | 'menos'>('solo');
   const [modoEtiquetas, setModoEtiquetas] = useState<'solo' | 'menos'>('solo');
   const [niveles, setNiveles] = useState<string[]>([]);
+  const [modoNiveles, setModoNiveles] = useState<'solo' | 'menos'>('solo');
   // La IA leyendo los chats para saber qué tan interesado está cada uno.
   const [leyendo, setLeyendo] = useState<{ leidos: number; faltan: number } | null>(null);
   const [recontar, setRecontar] = useState(0);
@@ -172,14 +173,15 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
       excluir_etapas: modoEtapas === 'menos' ? elegidasEtapas : [],
       etiquetas: modoEtiquetas === 'solo' ? elegidasEtiquetas : [],
       excluir_etiquetas: modoEtiquetas === 'menos' ? elegidasEtiquetas : [],
-      niveles: origen === 'grupos' ? [] : niveles,
+      // "A todos menos estos": los otros niveles (así, por ejemplo, quedan afuera los que ya se inscribieron).
+      niveles: origen === 'grupos' ? [] : modoNiveles === 'solo' ? niveles : niveles.length ? NIVELES.map((n) => n.valor).filter((v) => !niveles.includes(v)) : [],
       sin_perdidos: sinPerdidos,
       lista: origen === 'lista' ? lista.split('\n').map((l) => l.trim()).filter(Boolean) : [],
       con_interes: conInteres,
       intereses: conInteres ? intereses.split(',').map((x) => x.trim()).filter(Boolean) : [],
       grupos: (grupos || []).filter((g) => elegidosGrupos.includes(g.id)).map((g) => ({ id: g.id, nombre: g.nombre })),
     }),
-    [origen, elegidasEtapas, elegidasEtiquetas, modoEtapas, modoEtiquetas, niveles, sinPerdidos, lista, conInteres, intereses, grupos, elegidosGrupos],
+    [origen, elegidasEtapas, elegidasEtiquetas, modoEtapas, modoEtiquetas, niveles, modoNiveles, sinPerdidos, lista, conInteres, intereses, grupos, elegidosGrupos],
   );
 
   const cargarGrupos = async () => {
@@ -292,6 +294,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
     if (cuando === 'programar' && !fecha) return toast('Elige la fecha y hora de inicio.', 'error');
     const programado = cuando === 'programar';
     if ((origen === 'grupos' || origen === 'miembros') && !elegidosGrupos.length) return toast('Elige al menos un grupo de WhatsApp.', 'error');
+    if (origen !== 'grupos' && modoNiveles === 'menos' && niveles.length === NIVELES.length) return toast('Marcaste todos los niveles con "A todos menos estos": no le llegaría a nadie.', 'error');
     if (!conteo?.total && !(programado && alEmpezar)) return toast('Con esos filtros no le llega a nadie.', 'error');
     const pregunta = programado && alEmpezar
       ? `¿Programar "${nombre.trim()}"? Al empezar se arma la lista con todos los que correspondan en ese momento (hoy serían ${conteo?.total ?? 0}).`
@@ -371,8 +374,8 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
         )}
         {origen !== 'grupos' && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
-              Según qué tan interesados están <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguno marcado = todos)</span>
+            <span className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold" style={{ color: TEXTO_SECUNDARIO }}>
+              Según qué tan interesados están <Modo valor={modoNiveles} onCambiar={setModoNiveles} /> <span className="font-normal" style={{ color: TEXTO_TERCIARIO }}>(ninguno marcado = todos)</span>
             </span>
             <div className="flex flex-wrap gap-1.5">
               {NIVELES.map((n) => <Opcion key={n.valor} activa={niveles.includes(n.valor)} onClick={() => alternar(niveles, setNiveles, n.valor)}>{n.titulo}</Opcion>)}

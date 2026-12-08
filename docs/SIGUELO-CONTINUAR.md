@@ -311,7 +311,7 @@ npm test
   consultas del día. El navegador pide `/siguelo/masivos/leer-niveles` por tandas hasta que no falte ninguno; un masivo
   programado lee los que falten al empezar (`armar`). Con origen "chats" vale el chat de ese número; con otros, el más
   avanzado de sus chats; sin ningún chat = "nada"; chats sin leer quedan afuera. También `excluir_etapas` y
-  `excluir_etiquetas` ("A todos menos estos").
+  `excluir_etiquetas` ("A todos menos estos"); en los niveles, "A todos menos estos" lo resuelve la pantalla mandando los otros niveles.
 - **Código R**: si respondes un código que ya se respondió o no existe, te lo dice (antes, silencio). El encargado que escribe
   desde un chat guardado con LID se reconoce por su número real (`telefonoReal` en lector.ts, con `jidDestino`).
 - **Versión de WhatsApp Web** (`versionVigente` en whatsapp/conexion.ts): desde el 1/12/2026 WhatsApp rechaza con 405
