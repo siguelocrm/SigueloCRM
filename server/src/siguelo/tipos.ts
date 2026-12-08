@@ -248,7 +248,8 @@ export type LecturaRow = {
   interes: string | null;
   atencion: AtencionIA | null;
   sin_respuestas: boolean;
-  avisado: Partial<Record<TipoAviso, number>>;
+  // Más "al_dia": hasta qué mensaje del cliente ya lo revisó "Ponerse al día" sin responderle (no vuelve a aparecer).
+  avisado: Partial<Record<TipoAviso | 'al_dia', number>>;
   espera_enviada: string | null;
   actualizado_en: string;
 };

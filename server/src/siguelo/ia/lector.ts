@@ -701,6 +701,12 @@ export async function responderConversacion(c: Config, conversacionId: string, a
   // atrasado: lo lee como una lectura normal (con todos sus frenos), solo sin el límite de 2 horas.
   const r = await leer(c, { conversacion_id: cv.id, linea_id: cv.linea_id, telefono: cv.contacto_telefono, contacto_id: contacto?.id ?? null, ultimo_cliente: ultimo.creado_en }, !atrasado, atrasado);
   if (!r.ok) return { ok: false, mensaje: `La IA no pudo leer el chat: ${r.hecho}` };
+  // "Ponerse al día" lo revisó y no le respondió (Venta perdida, IA apagada en el chat, nada que contestar…):
+  // no vuelve a aparecer en la lista, salvo que el cliente escriba otra vez.
+  if (atrasado && r.hecho.startsWith('no le respondió')) {
+    const { data: lec } = await db.from('siguelo_ia_lecturas').select('avisado').eq('conversacion_id', cv.id).maybeSingle();
+    if (lec) await db.from('siguelo_ia_lecturas').update({ avisado: { ...(lec.avisado || {}), al_dia: ms(ultimo.creado_en) } }).eq('conversacion_id', cv.id);
+  }
   return { ok: r.hecho.startsWith('respondiendo'), mensaje: r.hecho };
 }
 

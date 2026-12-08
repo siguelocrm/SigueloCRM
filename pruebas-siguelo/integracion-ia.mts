@@ -827,7 +827,26 @@ await pg.query(`insert into siguelo_ia_lecturas (conversacion_id, empresa_id, li
 avanzar(3 * 60 * MIN);
 const rHilda = await responderConversacion(await config(), hilda.conv, true);
 assert.match(rHilda.mensaje, /apagaste la IA en este chat/);
-paso('ponerse al día: responde lo que quedó sin respuesta (más de 2 horas), con los demás frenos de siempre');
+// Lo que no hay que responder no vuelve a aparecer la próxima vez que revisas.
+const listados = async () => (await chatsSinRespuesta(empresa, L2)).map((x: any) => x.conversacion_id);
+assert.ok(!(await listados()).includes(hilda.conv), 'con la IA apagada en ese chat: no aparece');
+const pao = await chat(L2, '59170000079', 'Pao');
+await pg.query(`update contactos set etapa_id = $2 where id = $1`, [pao.contacto.id, perdida.id]);
+await escribe(pao.conv, '¿Siguen con el curso?');
+const rita = await chat(L2, '59170000080', 'Rita');
+await escribe(rita.conv, 'Ok gracias');
+avanzar(3 * 60 * MIN);
+assert.ok(!(await listados()).includes(pao.conv), 'en "Venta perdida": no aparece');
+assert.ok((await listados()).includes(rita.conv));
+responder = () => ({ resumen: 'Agradece', puede_responder: true, respuesta: '' });
+const rRita = await responderConversacion(await config(), rita.conv, true);
+assert.match(rRita.mensaje, /no le respondió: la IA no vio nada que contestar/);
+assert.ok(!(await listados()).includes(rita.conv), 'ya lo revisó sin responder: no vuelve a aparecer');
+avanzar(MIN);
+await escribe(rita.conv, '¿Y el precio del curso?');
+avanzar(3 * 60 * MIN);
+assert.ok((await listados()).includes(rita.conv), 'si vuelve a escribir, aparece otra vez');
+paso('ponerse al día: responde lo que quedó sin respuesta (más de 2 horas), con los demás frenos de siempre; lo que no hay que responder no vuelve a aparecer');
 
 // "Todos": cada número con su propia fila, a la vez (uno con muchos no deja a otro para el final).
 const { ponerseAlDia, progresoAlDia, PAUSA_AL_DIA_MS } = await import(R + 'index.ts');
@@ -866,8 +885,8 @@ await avisosConCupo(30);
   await leerPendientes(await config());
   await salida();
   assert.equal(deTito().length, 1, 'el "déjame consultarlo"');
-  const codTito = /R(\d+) tu respuesta/.exec(aMi().at(-1)!)?.[1];
-  assert.ok(codTito, 'te llega la pregunta con su código');
+  const codTito = String((await uno(`select codigo from siguelo_ia_preguntas where conversacion_id = $1`, [tito.conv])).codigo);
+  assert.ok(aMi().some((t) => t.includes('Tito') && t.includes(`R${codTito} tu respuesta`)), 'te llega la pregunta con su código');
   // El cliente vuelve a escribir al rato: no se le repite el "déjame consultarlo" ni se crea otro código.
   avanzar(11 * MIN);
   await escribe(tito.conv, '¿Me confirma por favor? Es para mi hija de 5 años');

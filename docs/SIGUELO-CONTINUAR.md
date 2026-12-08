@@ -297,6 +297,9 @@ npm test
   avisara el `accept` de una llamada contestada en el teléfono, también le escribiría: revisar con una llamada real.
 - **Escribir a un número** (Bandeja, `NuevoChat.tsx`, botón junto a "Chats"): número, desde qué número, mensaje y una
   respuesta automática opcional (la bienvenida viene elegida); usa `/enviar` y `/respuestas-automaticas/:id/disparar`.
+- **Ponerse al día sin repetidos** (`chatsSinRespuesta` en ia/alDia.ts): no lista los chats con la IA apagada, los de
+  "Venta perdida" ni los que ya revisó sin responder (`siguelo_ia_lecturas.avisado.al_dia` = el último mensaje del cliente
+  que vio; lo guarda `responderConversacion(…, atrasado)` cuando no responde). Si el cliente vuelve a escribir, aparece.
 - **Editar masivo: imagen o PDF** también (`media_tipo`/`media_url`/`media_nombre` en la acción `editar`).
 - **Varios masivos del mismo número a la vez** (`procesarMasivos`/`enviarUno` en masivos.ts): cada masivo tiene su propio
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),

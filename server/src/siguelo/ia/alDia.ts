@@ -5,7 +5,8 @@ import { db, porGrupos, todas } from '../db.js';
 // WhatsApp: al volver, esos mensajes ya tienen más de 2 horas y la IA no los responde sola. Con el
 // botón, la IA los lee uno por uno, despacio, con todos sus frenos de siempre (chat con la IA
 // apagada, "Venta perdida", pago en curso...) menos el de las 2 horas. Solo responde chats que ya
-// existen: eso WhatsApp lo permite aunque el número esté restringido.
+// existen: eso WhatsApp lo permite aunque el número esté restringido. Los que no hay que responder (Venta
+// perdida, IA apagada en el chat) y los que ya revisó sin responder no aparecen hasta que el cliente escriba otra vez.
 
 export const VENTANA_AL_DIA_MS = 4 * 24 * 60 * 60_000;
 
@@ -42,6 +43,28 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
     (g) => db.from('siguelo_ia_salida').select('conversacion_id').in('conversacion_id', g).in('estado', ['borrador', 'pendiente', 'enviando']),
   );
   const yaVan = new Set(enCamino.map((x) => x.conversacion_id));
+  // Sin los que no hay que responder: la IA apagada en ese chat, en "Venta perdida", o que "Ponerse al día" ya
+  // revisó y no les respondió (hasta que vuelvan a escribir). Antes volvían a aparecer cada vez.
+  const [lecturas, contactos, { data: perdidas }] = await Promise.all([
+    porGrupos(
+      lista.map((x) => x.conversacion_id),
+      (g) => db.from('siguelo_ia_lecturas').select('conversacion_id, sin_respuestas, avisado').in('conversacion_id', g),
+    ),
+    porGrupos(
+      [...new Set(lista.map((x) => x.telefono))],
+      (g) => db.from('contactos').select('telefono, etapa_id').eq('empresa_id', empresaId).in('telefono', g),
+    ),
+    db.from('etapas_venta').select('id').eq('empresa_id', empresaId).eq('tipo', 'perdida'),
+  ]);
+  const lectura = new Map(lecturas.map((l) => [l.conversacion_id, l] as const));
+  const enPerdida = new Set((perdidas || []).map((e) => e.id));
+  const perdidos = new Set(contactos.filter((c) => c.etapa_id && enPerdida.has(c.etapa_id)).map((c) => c.telefono));
+  const noVa = (x: ChatSinRespuesta) => {
+    const l = lectura.get(x.conversacion_id);
+    if (l?.sin_respuestas || perdidos.has(x.telefono)) return true;
+    const revisado = Number(l?.avisado?.al_dia || 0);
+    return revisado > 0 && revisado >= new Date(x.ultimo).getTime();
+  };
   // Primero los que esperan hace más.
-  return lista.filter((x) => !yaVan.has(x.conversacion_id)).sort((a, b) => new Date(a.ultimo).getTime() - new Date(b.ultimo).getTime());
+  return lista.filter((x) => !yaVan.has(x.conversacion_id) && !noVa(x)).sort((a, b) => new Date(a.ultimo).getTime() - new Date(b.ultimo).getTime());
 }
