@@ -308,6 +308,11 @@ npm test
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
   así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día
   (`enviadosHoy`) cuenta aparte los mensajes a personas y las publicaciones en grupos (`@g.us`). Prueba en `integracion-masivos.mts`.
+- **Revisar inscritos** (Inscripciones → Revisar inscritos, `pagos/revisar.ts`, rutas `/siguelo/inscritos/candidatos` y
+  `/siguelo/inscritos/leer`): de un curso y desde una fecha, junta los pagos (con el plan y el horario del grupo del aula, y si
+  tiene cuenta en el aula por su celular) y los chats donde el cliente mandó foto/PDF o escribió algo de pagar o inscribirse.
+  La IA lee esos chats de a 6 (el navegador los pide de a 12) y dice si dijo estar inscrito, alumno, nivel, horario y una nota.
+  Muestra "Dijo que pagó · no hay pago", "Pago por revisar", los inscritos, un resumen por nivel y horario, y baja un CSV.
 - **Masivos según qué tan interesados están** (`masivos/nivel.ts`, tabla `siguelo_nivel_interes`, sección 54): filtro
   `niveles` (nada · interes · decidiendo · inscrito). La IA lee los chats sin nivel o con actividad después de `hasta`, de a
   25 por consulta (los chats donde el cliente nunca escribió son "nada" sin la IA) y no usa más del 70 % del máximo de

@@ -12,6 +12,7 @@ process.env.SUPABASE_SERVICE_KEY = 'prueba';
 const R = new URL('../server/src/siguelo/', import.meta.url).href;
 const { conectarAula, olvidarAula, diaDeClase, buscarAlumno, usuarioPara } = await import(R + 'aula/aula.ts');
 const { revisarPagos } = await import(R + 'pagos/inscripcion.ts');
+const { candidatosInscritos, leerInscritos } = await import(R + 'pagos/revisar.ts');
 const { leerPendientes } = await import(R + 'ia/lector.ts');
 const { procesarSalida } = await import(R + 'ia/salida.ts');
 const { olvidarCache, empresasConIA } = await import(R + 'ia/config.ts');
@@ -49,7 +50,7 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46
 // ---------- OpenAI falsa ----------
 let comprobante: Record<string, unknown> = {};
 let datosAula: (usuario: string, sistema: string) => any = () => ({});
-let responder: (sistema: string) => any = () => ({ resumen: 'x' });
+let responder: (sistema: string, usuario?: string) => any = () => ({ resumen: 'x' });
 
 const fetchReal = globalThis.fetch;
 globalThis.fetch = (async (url: string, init: any = {}) => {
@@ -87,7 +88,7 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
   let json: unknown;
   if (Array.isArray(usr.content)) json = comprobante;
   else if (String(sis.content).startsWith('Ayudas a inscribir en un aula virtual')) json = datosAula(usr.content, sis.content);
-  else json = responder(sis.content);
+  else json = responder(sis.content, usr.content);
   return resp({ choices: [{ message: { content: JSON.stringify(json) } }], usage: { prompt_tokens: 700, completion_tokens: 60 } });
 }) as typeof fetch;
 
@@ -283,5 +284,62 @@ assert.equal(aula.cuentas.filter((x) => x.nombre === 'Carolina Ríos').length, 1
 await revisarPagos(await config());
 assert.equal(aula.inscripciones.length, 4, 'nunca se inscribe dos veces');
 paso('si el aula falla queda para revisar; al confirmarlo se reintenta, usa la cuenta ya creada y no se inscribe dos veces');
+
+// ---------- 7. Revisar inscritos: si falta alguno, y el nivel y el horario de cada uno ----------
+{
+  const cursoId = (await uno(`select id from siguelo_cursos where empresa_id = $1 and aula`, [empresa])).id;
+  // Dani mandó su comprobante y dijo que pagó, pero no quedó ningún pago (por ejemplo, el comprobante no se leyó).
+  const dani = await chat('59170000005', 'Dani');
+  await escribe(dani.conv, 'Hola, ya pagué el curso virtual para mi hijo Diego, nivel intermedio, martes y jueves 19:00');
+  await foto(dani.conv, 'dani.jpg');
+  // Eva solo preguntó (sin palabras de pago): no se revisa. Fito preguntó por el QR: se revisa, pero no dijo que pagó.
+  const eva = await chat('59170000006', 'Eva');
+  await escribe(eva.conv, '¿Cuánto cuesta el curso virtual?');
+  const fito = await chat('59170000007', 'Fito');
+  await escribe(fito.conv, '¿Puedo pagar con QR?');
+  const desde = new Date(reloj.ahora - 2 * 86_400_000).toISOString();
+
+  const r = await candidatosInscritos(empresa, cursoId, desde, () => true);
+  assert.ok(r && r.curso === 'Aula virtual');
+  const por = (tel: string) => r!.candidatos.find((c: any) => c.telefono === tel);
+  assert.deepEqual(r!.candidatos.map((c: any) => c.telefono).sort(), ['59170000001', '59170000002', '59170000003', '59170000004', '59170000005', '59170000007'], 'los que pagaron y los que hablaron de pagar (Eva no)');
+  assert.deepEqual(
+    { estado: por('59170000001').pago.estado, alumno: por('59170000001').pago.alumno, plan: por('59170000001').pago.plan, grupo: por('59170000001').pago.grupo, horario: por('59170000001').pago.horario },
+    { estado: 'inscrito', alumno: 'Juan Pérez Rojas', plan: 'Mensual 8 clases', grupo: 'Martes y jueves', horario: 'martes y jueves · 19:00 a 20:00' },
+    'el pago trae el plan y el horario de su grupo en el aula',
+  );
+  assert.equal(por('59170000003').pago.alumno, 'Ana Gómez');
+  assert.deepEqual(por('59170000001').en_aula.map((x: any) => x.usuario), ['juanperez001'], 'su cuenta en el aula');
+  assert.equal(por('59170000005').pago, null);
+  assert.deepEqual(por('59170000005').en_aula, [], 'Dani no tiene cuenta en el aula');
+  assert.deepEqual((await candidatosInscritos(empresa, cursoId, desde, () => false))!.candidatos, [], 'solo los números que ves');
+
+  let sistemaVisto = '';
+  responder = (sistema, usuario = '') => {
+    sistemaVisto = sistema;
+    const json: Record<string, unknown> = {};
+    usuario.split(/=== (c\d+) ===/).forEach((x, i, arr) => {
+      if (i % 2 === 0) return;
+      const t = arr[i + 1];
+      json[x] = /Diego/.test(t)
+        ? { dijo: true, alumno: 'Diego', nivel: 'Intermedio', horario: 'martes y jueves 19:00', nota: '' }
+        : /pagar con QR/.test(t)
+          ? { dijo: false, alumno: '', nivel: '', horario: '', nota: '' }
+          : { dijo: true, alumno: '', nivel: '', horario: '', nota: '' };
+    });
+    return json;
+  };
+  const ids = r!.candidatos.map((c: any) => c.conversacion_id).filter(Boolean);
+  const l = await leerInscritos(empresa, cursoId, ids, desde);
+  assert.ok(l.ok);
+  assert.match(sistemaVisto, /PLANES DEL CURSO[\s\S]*- Mensual 8 clases \(grupo Martes y jueves: martes y jueves · 19:00 a 20:00\)/, 'la IA ve los planes con su horario');
+  assert.deepEqual(l.lecturas[dani.conv], { dijo: true, alumno: 'Diego', nivel: 'Intermedio', horario: 'martes y jueves 19:00', nota: '' }, 'Dani dijo que pagó: falta su pago');
+  assert.equal(l.lecturas[fito.conv].dijo, false, 'Fito solo preguntó');
+  assert.equal(Object.keys(l.lecturas).length, 6);
+  const otraEmpresa = (await uno(`insert into empresas (nombre) values ('Otra') returning id`)).id;
+  const ajena = await leerInscritos(otraEmpresa, cursoId, ids, desde);
+  assert.ok(!ajena.ok, 'el curso de otra empresa no se lee');
+}
+paso('revisar inscritos: los que pagaron (con plan y horario del aula) y los que dijeron que pagaron sin pago; la IA lee nivel y horario');
 
 console.log(`\n${ok} pasos OK · cuentas creadas: ${aula.cuentas.length} · inscripciones: ${aula.inscripciones.length}`);

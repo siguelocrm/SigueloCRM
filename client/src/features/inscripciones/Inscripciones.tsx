@@ -9,15 +9,17 @@ import { useNegocios } from '../negocios/useNegocios';
 import PagosInscripcion from './PagosInscripcion';
 import CursosInscripcion from './CursosInscripcion';
 import ReporteInscripcion from './ReporteInscripcion';
+import RevisarInscritos from './RevisarInscritos';
 import ClubInscripcion, { type InfoClub } from './ClubInscripcion';
 import AulaInscripcion, { type InfoAula } from './AulaInscripcion';
 import type { Curso } from './tipos';
 
-type Pestana = 'pagos' | 'cursos' | 'reporte' | 'club' | 'aula';
+type Pestana = 'pagos' | 'cursos' | 'reporte' | 'revisar' | 'club' | 'aula';
 const PESTANAS: { id: Pestana; texto: string }[] = [
   { id: 'pagos', texto: 'Pagos' },
   { id: 'cursos', texto: 'Cursos' },
   { id: 'reporte', texto: 'Inscritos' },
+  { id: 'revisar', texto: 'Revisar inscritos' },
   { id: 'club', texto: 'Sistema del club' },
   { id: 'aula', texto: 'Aula virtual' },
 ];
@@ -115,6 +117,8 @@ export default function Inscripciones({ onAbrirChat }: { onAbrirChat?: (telefono
       {pestana === 'aula' &&
         (aula ? <AulaInscripcion info={aula} puedeEditar={puedeEditar} onCambio={cargar} /> : <span className="text-[12.5px]" style={{ color: 'var(--warn)' }}>Para conectarla, vuelve a pegar database/siguelo.sql en Supabase (trae esta parte).</span>)}
       {pestana === 'reporte' && <ReporteInscripcion cursos={cursos} zona={zona} />}
+      {pestana === 'revisar' &&
+        (puedeEditar ? <RevisarInscritos cursos={cursos} onAbrirChat={onAbrirChat} /> : <span className="text-[12.5px]" style={{ color: TEXTO_TERCIARIO }}>Solo un dueño o gerente puede revisar los inscritos.</span>)}
     </div>
   );
 }

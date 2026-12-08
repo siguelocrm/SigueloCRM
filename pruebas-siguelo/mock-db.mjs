@@ -123,9 +123,10 @@ class Consulta {
         const ors = [];
         for (const p of x.or.split(',')) {
           const [c, op, ...resto] = p.split('.');
-          if (op !== 'eq' && op !== 'like') throw new Error('or: solo eq y like');
-          params.push(resto.join('.'));
-          ors.push(`${c}::text ${op === 'like' ? 'like' : '='} $${params.length}`);
+          if (op !== 'eq' && op !== 'like' && op !== 'ilike') throw new Error('or: solo eq, like e ilike');
+          // Como PostgREST: en ilike, * es el comodín.
+          params.push(op === 'ilike' ? resto.join('.').replaceAll('*', '%') : resto.join('.'));
+          ors.push(`${c}::text ${op === 'eq' ? '=' : op} $${params.length}`);
         }
         partes.push(`(${ors.join(' or ')})`);
         continue;
