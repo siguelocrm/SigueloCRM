@@ -314,7 +314,9 @@ npm test
   supervisor, cuenta no bloqueada, ve solo sus líneas; 120 pedidos por minuto por clave; hasta 5 claves por usuario.
   Herramientas: ver_numeros, ver_etiquetas, ver_grupos, contar_destinatarios, leer_niveles, mandar_prueba, crear_masivo
   (queda **en pausa** con motivo "Creado desde Claude"), ver_masivos, cambiar_masivo (empezar/pausar/cancelar),
-  editar_masivo, ver_pendientes y responder_pendiente. Reusa los manejadores de `masivos/rutas.ts` (`manejarCrear`, …) con
+  editar_masivo, ver_pendientes, responder_pendiente, ver_configuracion (el mismo estado que ve el Asistente + contactos por
+  etapa) y cambiar_configuracion (las acciones del Asistente: valida con `validar` y aplica con `aplicarUna` solo con
+  `aplicar: true`). El Asistente ahora también cambia el stop (`seguimiento.stop`) y las acciones de la IA (`ia.acciones`). Reusa los manejadores de `masivos/rutas.ts` (`manejarCrear`, …) con
   un req/res de mentira. Prueba: `npm run claude`.
 - **Revisar inscritos** (Inscripciones → Revisar inscritos, `pagos/revisar.ts`, rutas `/siguelo/inscritos/candidatos` y
   `/siguelo/inscritos/leer`): de un curso y desde una fecha, junta los pagos (con el plan y el horario del grupo del aula, y si

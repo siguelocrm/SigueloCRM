@@ -81,7 +81,9 @@ const herramienta = async (nombre: string, args: Record<string, unknown> = {}, c
   assert.equal(r.status, 200, JSON.stringify(r.cuerpo));
   const res = r.cuerpo.result;
   const texto = res.content[0].text as string;
-  return { error: !!res.isError, texto, datos: res.isError ? null : JSON.parse(texto) };
+  let datos: any = null;
+  if (!res.isError) try { datos = JSON.parse(texto); } catch { datos = texto; }
+  return { error: !!res.isError, texto, datos };
 };
 
 // ---------- 1. Conectarse ----------
@@ -199,7 +201,35 @@ const otraVez = await herramienta('responder_pendiente', { codigo: '12', respues
 assert.ok(otraVez.error && /ya estaba respondida/.test(otraVez.texto), 'no le escribe dos veces');
 paso('ve las preguntas pendientes y responde una: le escribe al cliente, lo aprende y no la repite');
 
-// ---------- 6. Freno ----------
+// ---------- 6. Configuración ----------
+await pg.query(`update siguelo_ia set acciones = acciones || '{"mover_etapa": false, "no_quiere_mas": false}'::jsonb where empresa_id = $1`, [empresa]);
+const conf = await herramienta('ver_configuracion');
+assert.ok(!conf.error, conf.texto);
+assert.match(conf.texto, /SEGUIMIENTO:/);
+assert.match(conf.texto, /CONTACTOS EN CADA ETAPA:/);
+assert.match(conf.texto, /mueve de etapa según la conversación NO/);
+const accionesConf = [
+  { tipo: 'seguimiento', stop: { activo: true, palabras: ['stop', 'baja'], respuesta: 'Listo, no te escribimos más 🙏' } },
+  { tipo: 'ia', acciones: { mover_etapa: true, no_quiere_mas: true } },
+];
+const vista = await herramienta('cambiar_configuracion', { acciones: accionesConf });
+assert.equal(vista.datos.aplicado, false);
+assert.ok(vista.datos.cambiaria.some((x: string) => /stop activo con "stop", "baja"/.test(x)), JSON.stringify(vista.datos));
+assert.ok(vista.datos.cambiaria.some((x: string) => /mover de etapa/.test(x)));
+assert.equal((await uno(`select stop from siguelo_ajustes where empresa_id = $1`, [empresa]))?.stop?.activo ?? false, false, 'sin aplicar no cambia nada');
+const mal = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'secuencia', etapa: 'e99' }], aplicar: true });
+assert.equal(mal.datos.aplicado, false);
+assert.match(mal.datos.problemas[0], /no encontré la etapa/);
+const hecho = await herramienta('cambiar_configuracion', { acciones: accionesConf, aplicar: true });
+assert.equal(hecho.datos.aplicado, true, JSON.stringify(hecho.datos));
+assert.ok(hecho.datos.resultado.every((x: string) => x.startsWith('✓')), JSON.stringify(hecho.datos));
+const aj = await uno(`select stop from siguelo_ajustes where empresa_id = $1`, [empresa]);
+assert.deepEqual([aj.stop.activo, aj.stop.palabras, aj.stop.respuesta], [true, ['stop', 'baja'], 'Listo, no te escribimos más 🙏']);
+const iaFila = await uno(`select acciones from siguelo_ia where empresa_id = $1`, [empresa]);
+assert.deepEqual([iaFila.acciones.mover_etapa, iaFila.acciones.no_quiere_mas], [true, true]);
+paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA mueva de etapa)');
+
+// ---------- 7. Freno ----------
 const { dentroDelLimite } = await import(R + 'claude/claves.ts');
 let dentro = 0;
 for (let i = 0; i < 130; i++) if (dentroDelLimite('una-clave', 1_000_000 + i)) dentro++;

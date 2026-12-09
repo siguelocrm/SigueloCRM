@@ -50,7 +50,7 @@ const MANUAL = `CÓMO FUNCIONA EL CRM (pantallas y qué hace cada cosa):
 
 // ---------- El estado actual (lo que el asistente ve) ----------
 
-type Estado = {
+export type Estado = {
   texto: string;
   etapas: Map<string, Etapa>; // e1 → etapa
   negocios: Map<string, NegocioRow>; // n1 → negocio
@@ -65,7 +65,7 @@ function describirSecuencia(cual: 'recordatorios' | 'reactivacion', s: Secuencia
   return `${comoModo(cual, s.modo)} — ${pasos.join(' ')}`;
 }
 
-async function leerEstado(c: Config): Promise<Estado> {
+export async function leerEstado(c: Config): Promise<Estado> {
   const empresaId = c.ia.empresa_id;
   const ahora = Date.now();
   const hoy = fechaDe(ahora, c.zona);
@@ -175,7 +175,7 @@ ${lineasEtapa.join('\n') || '(sin etapas)'}
 NEGOCIOS (id: datos):
 ${lineasNegocio.join('\n') || '(sin negocios: todos los números trabajan igual)'}
 
-IA: ${ia.activa ? 'activa' : 'apagada'}; clave de OpenAI ${ia.clave_final ? 'guardada' : 'sin guardar'}; modo ${ia.modo}; modelo ${ia.modelo}; estilo: ${describirEstilo(ia.estilo)}; firma "${ia.firma}"; instrucciones "${recortar(ia.instrucciones, 400)}"; responde de ${ia.desde} a ${ia.hasta}; máximo ${ia.max_respuestas_dia} respuestas por día y ${ia.max_por_cliente_dia} por cliente; avisos a tu WhatsApp: ${ia.avisos?.activo ? `sí, al ${ia.avisos.telefono}` : 'no'}.
+IA: ${ia.activa ? 'activa' : 'apagada'}; clave de OpenAI ${ia.clave_final ? 'guardada' : 'sin guardar'}; modo ${ia.modo}; modelo ${ia.modelo}; estilo: ${describirEstilo(ia.estilo)}; firma "${ia.firma}"; instrucciones "${recortar(ia.instrucciones, 400)}"; responde de ${ia.desde} a ${ia.hasta}; máximo ${ia.max_respuestas_dia} respuestas por día y ${ia.max_por_cliente_dia} por cliente; avisos a tu WhatsApp: ${ia.avisos?.activo ? `sí, al ${ia.avisos.telefono}` : 'no'}; acciones: mueve de etapa según la conversación ${ia.acciones?.mover_etapa ? 'sí' : 'NO'}, pasa a perdida al que no quiere más ${ia.acciones?.no_quiere_mas ? 'sí' : 'NO'}, usa respuestas rápidas ${ia.acciones?.respuestas_rapidas ? 'sí' : 'no'}, invita a grupos ${ia.acciones?.grupos ? 'sí' : 'no'}.
 
 CURSOS (inscripción con pago): ${lineasCurso.length ? `\n${lineasCurso.join('\n')}` : 'ninguno'}${paraRevisar ? `\nComprobantes para revisar este mes: ${paraRevisar}` : ''}
 
@@ -199,14 +199,14 @@ ${(registroR.data || []).map((r) => `- [${fecha(r.creado_en)}] ${recortar(r.text
 
 // ---------- Lo que puede pedir (validado acá: nunca se confía en la IA a ciegas) ----------
 
-const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen recién cuando el dueño pulsa "Aplicar"):
+export const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen recién cuando el dueño pulsa "Aplicar"):
 1. Mensajes de una etapa:
    {"tipo": "secuencia", "etapa": "e1", "negocio": null o "n1" (null = textos para todos los negocios), "cual": "recordatorios" o "reactivacion", "modo": "origen" o "encadenado", "horas": [1, 3, 5, 8], "textos": [["variante 1", "variante 2"], ...] (opcional), "activa": true}
    - "horas" en horas (1 día = 24, 3 días = 72). Si el dueño dice "a la 1, 3, 5 y 8 horas" o "al día 1, 3 y 5", usa "origen" (cada número contado desde el inicio) con esos mismos números. Usa "encadenado" solo si dice "cada X horas" o "X horas después del anterior".
    - "textos": una lista de variantes por cada mensaje, en el mismo orden que "horas". Si la etapa ya tiene textos para esos mensajes y el dueño no pidió cambiarlos, no mandes "textos" (se conservan). Si hay mensajes nuevos sin texto, o te pide textos nuevos, escríbelos tú (2 variantes cada uno), cortos, naturales para WhatsApp, basados en la información del negocio, con {nombre} si sirve, y terminando con una pregunta fácil de responder.
-2. Ajustes del seguimiento: {"tipo": "seguimiento", "activo": true/false, "pausado": true/false, "hora_inicio": "08:00", "hora_fin": "20:00", "maximo_diario": 30, "pausa_min_seg": 45, "pausa_max_seg": 120, "min_entre_misma_persona_min": 60, "no_recordar_si_escribio_horas": 24} (solo lo que cambia)
+2. Ajustes del seguimiento: {"tipo": "seguimiento", "activo": true/false, "pausado": true/false, "hora_inicio": "08:00", "hora_fin": "20:00", "maximo_diario": 30, "pausa_min_seg": 45, "pausa_max_seg": 120, "min_entre_misma_persona_min": 60, "no_recordar_si_escribio_horas": 24, "stop": {"activo": true, "palabras": ["stop", "baja"], "parecidas": ["no me escriban más"], "respuesta": "Listo, no te escribimos más 🙏"}} (solo lo que cambia)
 3. Que la IA adapte los mensajes de seguimiento: {"tipo": "adaptar", "activo": true/false, "recordatorios": true/false, "reactivaciones": true/false, "instrucciones": "texto"} (solo lo que cambia)
-4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}} (solo lo que cambia)
+4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}} (solo lo que cambia)
 5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "..."} (solo lo que cambia)
 6. Palabras que pasan de etapa: {"tipo": "palabras", "etapa": "e2", "cliente": ["ya pagué"], "parecidas": ["quiero pagar"], "tuyas": ["ya te registré"], "respuesta": "texto opcional"} (las listas completas como deben quedar)`;
 
@@ -218,7 +218,7 @@ const entero = (x: unknown, min: number, max: number) => {
 const textos = (x: unknown, max: number, largo: number) =>
   Array.isArray(x) ? [...new Set(x.map((v) => String(v ?? '').trim().slice(0, largo)).filter(Boolean))].slice(0, max) : null;
 
-function validar(a: Record<string, unknown>, e: Estado): Accion | string {
+export function validar(a: Record<string, unknown>, e: Estado): Accion | string {
   const tipo = String(a.tipo || '');
   const etapa = typeof a.etapa === 'string' ? e.etapas.get(a.etapa.trim()) : undefined;
 
@@ -273,6 +273,19 @@ function validar(a: Record<string, unknown>, e: Estado): Accion | string {
     n('pausa_max_seg', 3600, (v) => `pausa máxima ${v} s`);
     n('min_entre_misma_persona_min', 10080, (v) => `mínimo ${v} min entre dos mensajes a la misma persona`);
     n('no_recordar_si_escribio_horas', 720, (v) => `no recordar a quien escribió hace menos de ${v} h`);
+    if (a.stop && typeof a.stop === 'object') {
+      const x = a.stop as Record<string, unknown>;
+      const antes = e.ajustes?.stop;
+      const stop = {
+        activo: typeof x.activo === 'boolean' ? x.activo : antes?.activo ?? false,
+        palabras: textos(x.palabras, 30, 60) ?? antes?.palabras ?? ['stop'],
+        parecidas: textos(x.parecidas, 30, 120) ?? antes?.parecidas ?? [],
+        respuesta: typeof x.respuesta === 'string' ? x.respuesta.trim().slice(0, 500) : antes?.respuesta ?? '',
+      };
+      if (!stop.palabras.length) return 'el stop necesita al menos una palabra';
+      c.stop = stop;
+      partes.push(stop.activo ? `stop activo con ${stop.palabras.map((w) => `"${w}"`).join(', ')}${stop.respuesta ? ` (responde "${recortar(stop.respuesta, 60)}")` : ''}` : 'apagar el stop');
+    }
     if (!partes.length) return 'no hay nada que cambiar en el seguimiento';
     return { tipo, descripcion: `Seguimiento: ${listaY(partes)}`, cambios: c };
   }
@@ -315,6 +328,18 @@ function validar(a: Record<string, unknown>, e: Estado): Accion | string {
       for (const k of ['tono', 'trato', 'emojis', 'largo', 'saltos'] as const) if (typeof s[k] === 'string' && REGLA_ESTILO[k]?.[s[k] as string]) estilo[k] = s[k] as string;
       if (typeof s.usar_nombre === 'boolean') estilo.usar_nombre = s.usar_nombre;
       if (JSON.stringify(estilo) !== JSON.stringify(e.ia.estilo)) { c.estilo = estilo; partes.push(`estilo: ${describirEstilo(estilo)}`); }
+    }
+    if (a.acciones && typeof a.acciones === 'object') {
+      const x = a.acciones as Record<string, unknown>;
+      const acciones = { ...e.ia.acciones };
+      const nombres = { mover_etapa: 'mover de etapa según la conversación', no_quiere_mas: 'pasar a perdida al que no quiere más', respuestas_rapidas: 'usar respuestas rápidas', pases: 'pasar a otro número', grupos: 'invitar a grupos' } as const;
+      for (const k of Object.keys(nombres) as (keyof typeof nombres)[]) {
+        if (typeof x[k] === 'boolean' && x[k] !== acciones[k]) {
+          acciones[k] = x[k] as boolean;
+          partes.push(`${x[k] ? '' : 'no '}${nombres[k]}`);
+        }
+      }
+      if (JSON.stringify(acciones) !== JSON.stringify(e.ia.acciones)) c.acciones = acciones;
     }
     if (!partes.length) return 'no hay nada que cambiar en la IA';
     return { tipo, descripcion: `IA: ${listaY(partes)}`, cambios: c };
@@ -429,7 +454,7 @@ Reglas:
 
 // ---------- Aplicar (cuando el dueño pulsa "Aplicar") ----------
 
-async function aplicarUna(empresaId: string, a: Accion): Promise<void> {
+export async function aplicarUna(empresaId: string, a: Accion): Promise<void> {
   const ahora = new Date().toISOString();
   const falla = (error: { message: string } | null) => {
     if (error) throw new Error(error.message);

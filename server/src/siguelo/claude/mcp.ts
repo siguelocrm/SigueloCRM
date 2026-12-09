@@ -4,6 +4,7 @@ import { normalizarTexto } from '../textos.js';
 import { accesoDe, veLinea, type Acceso } from '../usuarios/accesos.js';
 import { configDeEmpresa } from '../ia/config.js';
 import { usarRespuesta } from '../ia/dueno.js';
+import { aplicarUna, ESQUEMA, leerEstado, validar, type Accion } from '../ia/asistente.js';
 import { numeroAviso } from '../negocios.js';
 import { manejarAccion, manejarContar, manejarCrear, manejarGrupos, manejarLeerNiveles, manejarPrueba, type Manejador } from '../masivos/rutas.js';
 import type { UsuarioAutenticado } from '../../middleware/autenticacion.js';
@@ -429,6 +430,68 @@ const HERRAMIENTAS: Herramienta[] = [
       return { ok: true, cliente: p!.nombre, le_llega: salida?.[0]?.contenido ?? '(se le mandó lo que pediste)' };
     },
   },
+  {
+    name: 'ver_configuracion',
+    title: 'Ver la configuración del seguimiento y la IA',
+    description:
+      'Todo lo que está configurado: el seguimiento automático (activo, horario, límites, stop), las etapas de cada embudo con sus recordatorios, reactivaciones y palabras que cambian de etapa, los negocios (sucursales) con su información para la IA, los números y a qué negocio están, la IA (modo, estilo, si mueve de etapa), respuestas rápidas, bot y lo último que pasó. También cuántos contactos hay en cada etapa. Las etapas se nombran e1, e2… y los negocios n1, n2… (para cambiar_configuracion).',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+    ejecutar: async (ctx) => {
+      const c = await configDeEmpresa(ctx.usuario.empresa_id);
+      if (!c) falla('La IA del CRM no está configurada todavía (IA → Ajustes).');
+      const estado = await leerEstado(c!);
+      const empresa = ctx.usuario.empresa_id;
+      const conteos = await Promise.all(
+        [...estado.etapas.entries()].map(async ([k, e]) => {
+          const { count } = await db.from('contactos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa).eq('etapa_id', e.id);
+          return `- ${k} "${e.nombre}": ${count ?? 0}`;
+        }),
+      );
+      const { count: sinEtapa } = await db.from('contactos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresa).is('etapa_id', null);
+      return `${estado.texto}\n\nCONTACTOS EN CADA ETAPA:\n${conteos.join('\n')}\n- sin etapa: ${sinEtapa ?? 0}`;
+    },
+  },
+  {
+    name: 'cambiar_configuracion',
+    title: 'Cambiar la configuración del seguimiento y la IA',
+    description: `Cambia el seguimiento, los mensajes de una etapa, las palabras que cambian de etapa, la ficha de un negocio o la IA. Primero llámala con "aplicar": false (o sin "aplicar") para ver qué cambiaría, muéstraselo al usuario y, cuando diga que sí, vuelve a llamarla igual con "aplicar": true. Usa los ids e1/n1 de ver_configuracion.\n\n${ESQUEMA.replace(/\(se hacen recién cuando el dueño pulsa "Aplicar"\)/, '')}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        acciones: { type: 'array', items: { type: 'object' }, description: 'Una o más acciones como las de arriba (con "tipo").' },
+        aplicar: { type: 'boolean', description: 'true solo después de que el usuario confirme.' },
+      },
+      required: ['acciones'],
+    },
+    ejecutar: async (ctx, a) => {
+      const c = await configDeEmpresa(ctx.usuario.empresa_id);
+      if (!c) falla('La IA del CRM no está configurada todavía (IA → Ajustes).');
+      const pedidas = Array.isArray(a.acciones) ? (a.acciones as Record<string, unknown>[]).slice(0, 15) : [];
+      if (!pedidas.length) falla('Falta "acciones".');
+      const estado = await leerEstado(c!);
+      const validas: Accion[] = [];
+      const problemas: string[] = [];
+      pedidas.forEach((x, i) => {
+        const v = x && typeof x === 'object' ? validar(x, estado) : 'no es una acción';
+        if (typeof v === 'string') problemas.push(`${i + 1}: ${v}`);
+        else validas.push(v);
+      });
+      if (a.aplicar !== true || problemas.length) {
+        return { aplicado: false, cambiaria: validas.map((v) => v.descripcion), ...(problemas.length ? { problemas, nota: 'Corrige los problemas: no se aplicó nada.' } : { nota: 'Muéstraselo al usuario y, si dice que sí, vuelve a llamar con "aplicar": true.' }) };
+      }
+      const hecho: string[] = [];
+      for (const v of validas) {
+        try {
+          await aplicarUna(ctx.usuario.empresa_id, v);
+          hecho.push(`✓ ${v.descripcion}`);
+        } catch (err) {
+          hecho.push(`✗ ${v.descripcion} (${(err as Error).message})`);
+        }
+      }
+      return { aplicado: true, resultado: hecho };
+    },
+  },
 ];
 
 // ---------- Protocolo (MCP por HTTP, sin sesión) ----------
@@ -437,7 +500,8 @@ const VERSIONES = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCCIONES = `SígueloCRM: el CRM de WhatsApp del negocio (números, chats, mensajes masivos y la IA que responde a los clientes).
 - Empieza con ver_numeros. Habla con el usuario en español y simple.
 - Masivos: cuenta primero (contar_destinatarios), propone 2 o 3 versiones del mensaje y crea con crear_masivo (queda en pausa). Solo usa cambiar_masivo "empezar" cuando el usuario lo confirme después de ver el número, a cuántos les llega, el texto y el horario. Nunca lo empieces por tu cuenta.
-- Pendientes: ver_pendientes y responder_pendiente con lo que diga el usuario.`;
+- Pendientes: ver_pendientes y responder_pendiente con lo que diga el usuario.
+- Configuración (seguimiento, etapas, IA, fichas): ver_configuracion; para cambiar, cambiar_configuracion sin aplicar, muéstrale lo que cambiaría y aplica solo cuando el usuario diga que sí.`;
 
 const respuesta = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });
 const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
