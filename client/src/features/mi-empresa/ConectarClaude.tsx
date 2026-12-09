@@ -63,7 +63,7 @@ export default function ConectarClaude() {
     <div className="rounded-2xl p-5 flex flex-col gap-3.5 max-w-xl" style={{ backgroundColor: 'var(--surface)', border: `1px solid ${BORDE}`, boxShadow: SOMBRA_CARD }}>
       <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Conectar con Claude</span>
       <p className="m-0 text-[12.5px] leading-relaxed" style={{ color: TEXTO_SECUNDARIO }}>
-        Para pedirle a Claude (claude.ai) que arme masivos o responda tus preguntas pendientes sin abrir el CRM. Los masivos que crea Claude quedan <b>en pausa</b> hasta que le confirmes.
+        Para pedirle a Claude (claude.ai) lo que harías en el CRM: masivos, preguntas pendientes, buscar clientes y leer sus chats, escribirles, cambiarlos de etapa, revisar comprobantes e inscritos, ver cómo va cada número, respuestas rápidas, bot y la configuración. Los masivos que crea Claude quedan <b>en pausa</b> hasta que le confirmes, y desde Claude no se borra nada.
       </p>
       <ol className="m-0 pl-5 text-[12.5px] leading-relaxed flex flex-col gap-1" style={{ color: TEXTO_SECUNDARIO }}>
         <li>Crea una clave aquí abajo y cópiala (solo se ve una vez).</li>

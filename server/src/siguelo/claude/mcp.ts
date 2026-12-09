@@ -9,6 +9,11 @@ import { numeroAviso } from '../negocios.js';
 import { manejarAccion, manejarContar, manejarCrear, manejarGrupos, manejarLeerNiveles, manejarPrueba, type Manejador } from '../masivos/rutas.js';
 import type { UsuarioAutenticado } from '../../middleware/autenticacion.js';
 import { dentroDelLimite, usuarioDeClave } from './claves.js';
+import { HERRAMIENTAS_CONTACTOS } from './contactos.js';
+import { HERRAMIENTAS_PAGOS } from './pagos.js';
+import { HERRAMIENTAS_REPORTES } from './reportes.js';
+import { HERRAMIENTAS_RESPUESTAS } from './respuestas.js';
+import { ErrorParaClaude, falla, idsDe, lineaDe, lineasQueVe, lista, llamar, NUMERO, texto, type Args, type Ctx, type Herramienta } from './comun.js';
 
 export const MAX_PENDIENTES_LEIDOS = 500;
 export const MAX_PENDIENTES_MOSTRADOS = 60;
@@ -17,76 +22,6 @@ export const MAX_PENDIENTES_MOSTRADOS = 60;
 // Claude llama a estas herramientas con tu clave (Mi empresa → Conectar con Claude). Cada herramienta usa
 // las mismas funciones que la página (mismas validaciones, topes y permisos por número). Los masivos que
 // crea Claude quedan EN PAUSA hasta que confirmas.
-
-type Ctx = { usuario: UsuarioAutenticado; yo: Acceso };
-type Args = Record<string, unknown>;
-type Herramienta = {
-  name: string;
-  title: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  annotations?: Record<string, unknown>;
-  ejecutar: (ctx: Ctx, a: Args) => Promise<unknown>;
-};
-
-class ErrorParaClaude extends Error {}
-const falla = (mensaje: string): never => {
-  throw new ErrorParaClaude(mensaje);
-};
-
-// Llama a una acción de la página como si la hubiera pedido el usuario de la clave.
-async function llamar(m: Manejador, ctx: Ctx, body: unknown, params: Record<string, string> = {}): Promise<Record<string, any>> {
-  const res = {
-    codigo: 200,
-    cuerpo: {} as Record<string, any>,
-    status(n: number) {
-      this.codigo = n;
-      return this;
-    },
-    json(x: Record<string, any>) {
-      this.cuerpo = x ?? {};
-      return this;
-    },
-  };
-  await m({ body, params, headers: {}, usuarioAutenticado: ctx.usuario } as unknown as Request, res as unknown as Response);
-  if (res.codigo >= 400) falla(String(res.cuerpo?.error || 'No se pudo hacer.'));
-  return res.cuerpo;
-}
-
-const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x ?? '').trim()).filter(Boolean) : typeof v === 'string' && v.trim() ? [v.trim()] : []);
-
-// ---------- Buscar por nombre ----------
-
-async function lineasQueVe(ctx: Ctx) {
-  const { data } = await db.from('lineas_whatsapp').select('id, nombre, numero, estado').eq('empresa_id', ctx.usuario.empresa_id).order('nombre');
-  return (data || []).filter((l) => veLinea(ctx.yo, l.id));
-}
-
-// "Quillacollo", "+591 7111 1111", o el id.
-async function lineaDe(ctx: Ctx, numero: unknown): Promise<{ id: string; nombre: string }> {
-  const lineas = await lineasQueVe(ctx);
-  const q = texto(numero);
-  if (!q) {
-    if (lineas.length === 1) return lineas[0];
-    falla(`Di desde qué número: ${lineas.map((l) => l.nombre).join(', ')}.`);
-  }
-  const dig = q.replace(/\D/g, '');
-  const n = normalizarTexto(q);
-  const exactas = lineas.filter((l) => l.id === q || normalizarTexto(l.nombre) === n || (dig.length >= 7 && String(l.numero || '').replace(/\D/g, '').endsWith(dig.slice(-8))));
-  const parecidas = exactas.length ? exactas : lineas.filter((l) => normalizarTexto(l.nombre).includes(n));
-  if (parecidas.length === 1) return parecidas[0];
-  return falla(parecidas.length ? `Hay varios números parecidos a "${q}": ${parecidas.map((l) => l.nombre).join(', ')}. Di cuál.` : `No encuentro el número "${q}". Tus números: ${lineas.map((l) => l.nombre).join(', ')}.`);
-}
-
-// Nombres (o ids) de etapas o etiquetas → ids.
-function idsDe(nombres: string[], opciones: { id: string; nombre: string }[], que: string): string[] {
-  return nombres.map((x) => {
-    const n = normalizarTexto(x);
-    const una = opciones.find((o) => o.id === x || normalizarTexto(o.nombre) === n) ?? (opciones.filter((o) => normalizarTexto(o.nombre).includes(n)).length === 1 ? opciones.find((o) => normalizarTexto(o.nombre).includes(n)) : undefined);
-    return una?.id ?? falla(`No encuentro ${que} "${x}". Las que hay: ${opciones.map((o) => o.nombre).join(', ') || '(ninguna)'}.`);
-  });
-}
 
 const NIVELES = ['nada', 'interes', 'decidiendo', 'inscrito'];
 
@@ -158,9 +93,8 @@ const FILTRO = {
     grupos: { type: 'array', items: { type: 'string' }, description: 'Nombres de los grupos de WhatsApp (ver ver_grupos). Con origen chats/todos/lista también se publica ahí.' },
   },
 };
-const NUMERO = { type: 'string', description: 'El número del CRM: su nombre (por ejemplo "Quillacollo") o su teléfono.' };
 
-const HERRAMIENTAS: Herramienta[] = [
+const PROPIAS: Herramienta[] = [
   {
     name: 'ver_numeros',
     title: 'Ver números y etapas',
@@ -502,6 +436,8 @@ const HERRAMIENTAS: Herramienta[] = [
   },
 ];
 
+const HERRAMIENTAS: Herramienta[] = [...PROPIAS, ...HERRAMIENTAS_CONTACTOS, ...HERRAMIENTAS_PAGOS, ...HERRAMIENTAS_REPORTES, ...HERRAMIENTAS_RESPUESTAS];
+
 // ---------- Protocolo (MCP por HTTP, sin sesión) ----------
 
 const VERSIONES = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -509,7 +445,11 @@ const INSTRUCCIONES = `SígueloCRM: el CRM de WhatsApp del negocio (números, ch
 - Empieza con ver_numeros. Habla con el usuario en español y simple.
 - Masivos: cuenta primero (contar_destinatarios), propone 2 o 3 versiones del mensaje y crea con crear_masivo (queda en pausa). Solo usa cambiar_masivo "empezar" cuando el usuario lo confirme después de ver el número, a cuántos les llega, el texto y el horario. Nunca lo empieces por tu cuenta.
 - Pendientes: ver_pendientes y responder_pendiente con lo que diga el usuario.
-- Configuración (seguimiento, etapas, IA, fichas): ver_configuracion; para cambiar, cambiar_configuracion sin aplicar, muéstrale lo que cambiaría y aplica solo cuando el usuario diga que sí.`;
+- Configuración (seguimiento, etapas, IA, fichas): ver_configuracion; para cambiar, cambiar_configuracion sin aplicar, muéstrale lo que cambiaría y aplica solo cuando el usuario diga que sí.
+- Clientes: buscar_contacto, ver_chat, cambiar_etapa, agregar_nota, ia_para_cliente. mandar_mensaje le escribe YA a una persona: muestra antes el texto y espera el sí.
+- Pagos: ver_pagos, revisar_pago (confirmar o rechazar solo cuando el usuario lo diga), ver_cursos, ver_inscritos, revisar_inscritos.
+- Números del negocio: ver_reporte. Respuestas rápidas y bot: ver_respuestas_rapidas, guardar_respuesta_rapida, ver_bot, cambiar_bot.
+- No se borra nada desde aquí: para borrar algo, el usuario lo hace en el CRM.`;
 
 const respuesta = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });
 const error = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

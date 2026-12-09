@@ -63,6 +63,8 @@ const base = `http://127.0.0.1:${(servidor.address() as AddressInfo).port}`;
 const fetchReal = globalThis.fetch;
 globalThis.fetch = (async (url: string, init: any) => {
   if (!String(url).startsWith('https://api.openai.com/')) return fetchReal(url, init);
+  if (String(init?.body).includes('Lees chats de WhatsApp de un club de ajedrez'))
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ c1: { dijo: true, alumno: 'Dani Jr', nivel: 'Intermedio', horario: '18:00', nota: '' } }) } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }), { status: 200 });
   return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ respuesta: '¡Hola Dani! Sí, hay clases los sábados a las 10:00 😊' }) } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }), { status: 200 });
 }) as typeof fetch;
 
@@ -234,7 +236,85 @@ const iaFila = await uno(`select acciones from siguelo_ia where empresa_id = $1`
 assert.deepEqual([iaFila.acciones.mover_etapa, iaFila.acciones.no_quiere_mas], [true, true]);
 paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA mueva de etapa)');
 
-// ---------- 7. Freno ----------
+// ---------- 7. Clientes y chats ----------
+{
+  const claveGerente = await clave(GERENTE);
+  const ana = await herramienta('buscar_contacto', { buscar: 'ana' });
+  assert.equal(ana.datos.encontrados, 1, ana.texto);
+  assert.deepEqual([ana.datos.contactos[0].nombre, ana.datos.contactos[0].etapa, ana.datos.contactos[0].chats[0].numero], ['Ana', primera.nombre, 'Quillacollo']);
+  assert.equal((await herramienta('buscar_contacto', { buscar: '70000004' })).datos.contactos[0].nombre, 'Dani', 'por teléfono');
+  assert.equal((await herramienta('buscar_contacto', { buscar: 'Ana' }, claveGerente)).datos.encontrados, 0, 'el gerente de Cercado no ve los clientes de Quillacollo');
+  const chatBeto = await herramienta('ver_chat', { contacto: 'Beto' });
+  assert.deepEqual(chatBeto.datos.mensajes.map((m: any) => [m.de, m.texto]), [['cliente', 'Hola']]);
+  assert.equal(chatBeto.datos.numero, 'Quillacollo');
+  const antes = enviados.length;
+  const m = await herramienta('mandar_mensaje', { contacto: 'Ana', texto: 'Hola Ana, ¿te paso los horarios?' });
+  assert.ok(!m.error, m.texto);
+  assert.equal(enviados.length, antes + 1);
+  assert.ok(enviados.at(-1)!.jid.startsWith('59170000001'));
+  const guardado = await uno(`select m.agente_id, m.contenido from mensajes m join conversaciones c on c.id = m.conversacion_id where c.contacto_telefono = '59170000001' and m.remitente = 'agente'`);
+  assert.deepEqual([guardado.agente_id, guardado.contenido], [DUENO, 'Hola Ana, ¿te paso los horarios?'], 'queda en su chat, a nombre del usuario');
+  assert.ok((await herramienta('mandar_mensaje', { contacto: 'Ana', texto: 'Hola' }, claveGerente)).error, 'el gerente no le puede escribir');
+  const et = await herramienta('cambiar_etapa', { contacto: 'Ana', etapa: segunda.nombre });
+  assert.equal(et.datos.a, segunda.nombre, et.texto);
+  assert.equal((await uno(`select etapa_id from contactos where telefono = '59170000001'`)).etapa_id, segunda.id);
+  assert.ok(!(await herramienta('agregar_nota', { contacto: 'Ana', nota: 'Quiere ajedrez avanzado' })).error);
+  assert.equal((await uno(`select texto from notas`)).texto, 'Quiere ajedrez avanzado');
+  assert.ok(!(await herramienta('ia_para_cliente', { contacto: 'Beto', responde: false })).error);
+  assert.equal((await uno(`select l.sin_respuestas from siguelo_ia_lecturas l join conversaciones c on c.id = l.conversacion_id where c.contacto_telefono = '59170000002'`)).sin_respuestas, true);
+}
+paso('clientes: buscar (solo los de sus números), leer el chat, escribirle, cambiar de etapa, nota y apagar la IA para uno');
+
+// ---------- 8. Pagos e inscritos ----------
+{
+  const curso = (await uno(`insert into siguelo_cursos (empresa_id, nombre, precio) values ($1, 'Curso Online de Ajedrez', 150) returning id`, [empresa])).id;
+  const dani = (await uno(`select id from contactos where telefono = '59170000004'`)).id;
+  const pago = (await uno(`insert into siguelo_pagos (empresa_id, contacto_id, conversacion_id, linea_id, telefono, estado, monto, motivo) values ($1, $2, $3, $4, '59170000004', 'revisar', 150, 'No se pudo leer la fecha') returning id`, [empresa, dani, cvDani, L2])).id;
+  await pg.query(`insert into siguelo_pagos (empresa_id, contacto_id, linea_id, telefono, estado, monto, curso_id) values ($1, $2, $3, '59170000001', 'inscrito', 150, $4)`, [empresa, (await uno(`select id from contactos where telefono = '59170000001'`)).id, L1, curso]);
+  const ver = await herramienta('ver_pagos');
+  assert.deepEqual(ver.datos.pagos.map((p: any) => [p.cliente, p.motivo]), [['Dani', 'No se pudo leer la fecha']], ver.texto);
+  const sinCurso = await herramienta('revisar_pago', { id: pago, accion: 'confirmar' });
+  assert.ok(sinCurso.error && /de qué curso/.test(sinCurso.texto));
+  assert.ok(!(await herramienta('revisar_pago', { id: pago, accion: 'confirmar', curso: 'online' })).error);
+  const p = await uno(`select accion, curso_id from siguelo_pagos where id = $1`, [pago]);
+  assert.deepEqual([p.accion, p.curso_id], ['confirmar', curso], 'lo mismo que el botón de la pantalla: el servidor lo hace en su vuelta');
+  const ins = await herramienta('ver_inscritos', { desde: '2000-01-01', curso: 'online' });
+  assert.deepEqual(ins.datos.por_curso, [{ curso: 'Curso Online de Ajedrez', inscritos: 1, sin_terminar: 0, monto: 'Bs 150' }], ins.texto);
+  assert.equal(ins.datos.lista[0].cliente, 'Ana');
+  const rev = await herramienta('revisar_inscritos', { curso: 'online', desde: '2000-01-01' });
+  assert.ok(!rev.error, rev.texto);
+  assert.equal(rev.datos.faltan_leer, 0);
+  const deDani = rev.datos.chats.find((c: any) => c.cliente === 'Dani');
+  assert.deepEqual([deDani?.dijo_que_se_inscribio, deDani?.nivel, deDani?.horario], [true, 'Intermedio', '18:00'], rev.texto);
+  assert.equal((await herramienta('ver_cursos')).datos.cursos[0].precio, 'Bs 150');
+}
+paso('pagos: ver los que hay que atender, confirmar (pide el curso), inscritos por curso y revisar inscritos con la IA');
+
+// ---------- 9. Reporte, respuestas rápidas y bot ----------
+{
+  const rep = await herramienta('ver_reporte', { desde: '2000-01-01' });
+  assert.ok(!rep.error, rep.texto);
+  assert.deepEqual(rep.datos.por_numero.map((x: any) => [x.numero, x.chats_nuevos]), [['Cercado', 1], ['Quillacollo', 3]], rep.texto);
+  assert.equal(rep.datos.pagos_por_curso[0].confirmados, 1);
+  const neg = (await uno(`insert into siguelo_negocios (empresa_id, nombre) values ($1, 'Sucursal Cercado') returning id`, [empresa])).id;
+  const nueva = await herramienta('guardar_respuesta_rapida', { titulo: 'Horarios', texto: 'Ajedrez: lunes y miércoles 15:00', negocios: ['cercado'], cuando: 'cuando pregunte por horarios' });
+  assert.equal(nueva.datos.accion, 'creada', nueva.texto);
+  const rr = await uno(`select id, contenido from respuestas_rapidas where titulo = 'Horarios'`);
+  assert.equal((await uno(`select negocio_id from siguelo_respuesta_negocio where respuesta_id = $1`, [rr.id])).negocio_id, neg);
+  assert.equal((await uno(`select cuando from siguelo_cuando_ia where item_id = $1`, [rr.id])).cuando, 'cuando pregunte por horarios');
+  assert.equal((await herramienta('guardar_respuesta_rapida', { id: rr.id, texto: 'Ajedrez: lunes, miércoles y viernes 15:00' })).datos.accion, 'editada');
+  const lista = await herramienta('ver_respuestas_rapidas');
+  assert.deepEqual([lista.datos.respuestas[0].texto, lista.datos.respuestas[0].negocios, lista.datos.respuestas[0].cuando_la_usa_la_ia], ['Ajedrez: lunes, miércoles y viernes 15:00', ['Sucursal Cercado'], 'cuando pregunte por horarios']);
+  const regla = (await uno(`insert into respuestas_automaticas (empresa_id, palabra_clave, nombre) values ($1, 'precios', 'Precios') returning id`, [empresa])).id;
+  assert.equal((await herramienta('ver_bot')).datos.reglas[0].activa, true);
+  assert.ok(!(await herramienta('cambiar_bot', { id: regla, activa: false })).error);
+  assert.equal((await uno(`select activo from respuestas_automaticas where id = $1`, [regla])).activo, false);
+  const nombres = (await rpc('tools/list')).cuerpo.result.tools.map((t: any) => t.name);
+  assert.ok(!nombres.some((n: string) => /borrar|eliminar/.test(n)), 'no hay herramientas para borrar');
+}
+paso('reporte por número, respuestas rápidas (crear, editar, para qué negocio y cuándo) y prender/apagar el bot; nada para borrar');
+
+// ---------- 10. Freno ----------
 const { dentroDelLimite } = await import(R + 'claude/claves.ts');
 let dentro = 0;
 for (let i = 0; i < 130; i++) if (dentroDelLimite('una-clave', 1_000_000 + i)) dentro++;

@@ -321,7 +321,13 @@ npm test
   (queda **en pausa** con motivo "Creado desde Claude"), ver_masivos, cambiar_masivo (empezar/pausar/cancelar),
   editar_masivo, ver_pendientes, responder_pendiente, ver_configuracion (el mismo estado que ve el Asistente + contactos por
   etapa) y cambiar_configuracion (las acciones del Asistente: valida con `validar` y aplica con `aplicarUna` solo con
-  `aplicar: true`). El Asistente ahora también cambia el stop (`seguimiento.stop`) y las acciones de la IA (`ia.acciones`). Reusa los manejadores de `masivos/rutas.ts` (`manejarCrear`, …) con
+  `aplicar: true`). El Asistente ahora también cambia el stop (`seguimiento.stop`) y las acciones de la IA (`ia.acciones`).
+  Más herramientas (cada grupo en su archivo, lo común en `claude/comun.ts`): `contactos.ts` (buscar_contacto, ver_chat,
+  mandar_mensaje a una persona a nombre del usuario, cambiar_etapa, agregar_nota, ia_para_cliente), `pagos.ts` (ver_cursos,
+  ver_pagos, revisar_pago = lo mismo que el botón de Pagos: deja `accion` y el servidor lo hace, ver_inscritos,
+  revisar_inscritos de a 36 chats con `saltar`), `reportes.ts` (ver_reporte por número y período) y `respuestas.ts`
+  (ver/guardar respuestas rápidas con negocios y "cuándo", ver_bot, cambiar_bot: prender/apagar y "cuándo"). No hay
+  herramientas para borrar. Reusa los manejadores de `masivos/rutas.ts` (`manejarCrear`, …) con
   un req/res de mentira. Prueba: `npm run claude`.
 - **Revisar inscritos** (Inscripciones → Revisar inscritos, `pagos/revisar.ts`, rutas `/siguelo/inscritos/candidatos` y
   `/siguelo/inscritos/leer`): de un curso y desde una fecha, junta los pagos (con el plan y el horario del grupo del aula, y si
