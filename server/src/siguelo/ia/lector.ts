@@ -19,7 +19,7 @@ import { bienvenidaHasta, fueEnviadoPorCRM } from '../../whatsapp/mensajes-envia
 import type { CursoRow, EtapaVentaRow, IaRow, LecturaRow, NegocioRow, PorLeerRow, SalidaRow, TipoAviso } from '../tipos.js';
 import { jidDestino, pareceLid } from '../../whatsapp/destino.js';
 import { obtenerSesion } from '../../whatsapp/sesiones.js';
-import { cortar, recortarTexto } from '../textos.js';
+import { cortar, recortarTexto, lineaSecretaria, telefonoSecretaria } from '../textos.js';
 
 // La IA lee cada conversación cuando el cliente termina de escribir y, con la
 // ficha del negocio de ese número: mueve de etapa, anota lo que necesita que
@@ -313,6 +313,10 @@ async function gestionarRespuesta(x: Contexto, r: ResultadoIA): Promise<string> 
     texto = sigoConsultando(c.ia.estilo?.trato);
     espera = true;
   }
+  // Mientras espera tu respuesta, el cliente puede llamar o escribir a la secretaria de la sucursal
+  // (si el negocio tiene su número): así no se queda esperando si no te da tiempo de responder.
+  const secretaria = espera ? lineaSecretaria(x.negocio, c.ia.estilo?.trato) : '';
+  if (secretaria && !texto.includes(telefonoSecretaria(x.negocio))) texto = `${texto}\n\n${secretaria}`;
   const ac = c.ia.acciones;
   const respuestas = ac.respuestas_rapidas ? x.respuestas.filter((rr) => r.respuestas_rapidas.includes(rr.id)) : [];
   const grupo = ac.grupos && r.grupo ? x.negocio.grupos.find((g) => g.id === r.grupo && g.link) : undefined;

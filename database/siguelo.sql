@@ -2448,3 +2448,10 @@ create table if not exists siguelo_claves_claude (
 );
 create index if not exists siguelo_claves_claude_usuario_idx on siguelo_claves_claude (usuario_id);
 alter table siguelo_claves_claude enable row level security;
+
+-- ---------- 56. La secretaria de cada sucursal ----------
+-- Cuando un cliente pide algo muy puntual (o la IA tiene que consultarte), la IA le pasa este número
+-- para que llame o escriba y lo coordine directo, sin quedarse esperando. Se llena en Negocios.
+alter table siguelo_negocios
+  add column if not exists secretaria_telefono text,
+  add column if not exists secretaria_nombre text;

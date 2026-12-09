@@ -27,6 +27,9 @@ export interface Negocio {
   ubicacion?: string | null;
   // Número al que le llegan los avisos de este negocio (vacío = el de IA → Ajustes → Avisos).
   avisos_telefono?: string | null;
+  // La secretaria de la sucursal: la IA da su número al cliente que pide algo muy puntual.
+  secretaria_telefono?: string | null;
+  secretaria_nombre?: string | null;
   // Reuniones virtuales que agenda la IA.
   reuniones?: ConfigReuniones | null;
 }

@@ -175,6 +175,10 @@ export type NegocioRow = {
   ubicacion?: string | null;
   // Número al que le llegan los avisos de este negocio (vacío = el general de la IA).
   avisos_telefono?: string | null;
+  // La secretaria de la sucursal: la IA le pasa su número al cliente que pide algo muy puntual
+  // (para que llame o coordine directo y no se quede esperando). Vacío = no se da ningún número.
+  secretaria_telefono?: string | null;
+  secretaria_nombre?: string | null;
   // Reuniones virtuales que agenda la IA.
   reuniones?: ConfigReuniones | null;
   creado_en: string;

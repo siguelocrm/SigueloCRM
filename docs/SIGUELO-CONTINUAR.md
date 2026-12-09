@@ -313,6 +313,12 @@ npm test
   un "ya lo inscribí, gracias" la dejaba diciendo "sigo consultándolo". Los avisos de pago de un mismo chat sin contestar
   (24 h) usan el mismo código (se suma "Además: …") y el "⏳ no mandó sus datos" no se repite. `ver_pendientes` de Claude
   separa preguntas y avisos.
+- **Secretaria de cada sucursal** (Negocios, `secretaria_telefono` y `secretaria_nombre`, sección 56): si el negocio
+  la tiene, va en la ficha que lee la IA (con la regla de darla cuando el cliente pide algo muy puntual: un caso especial,
+  coordinar una fecha, hablar o llamar a alguien) y en la lista de otras sucursales. Además, el "déjame consultarlo" y el
+  "sigo consultándolo" llevan al final la línea "📞 Si prefieres coordinarlo directo, puedes llamar o escribir a … al …"
+  (`lineaSecretaria` en `textos.ts`; no se agrega si la respuesta ya trae el número). El aviso al dueño sale igual. Se
+  cambia también desde el Asistente o Claude (acción `ficha`).
 - **Conectar con Claude** (Mi empresa → Conectar con Claude, `claude/`, tabla `siguelo_claves_claude`, sección 55): servidor
   MCP en `POST /mcp` (HTTP sin sesión, JSON-RPC: initialize, ping, tools/list, tools/call). La clave (`sgl_…`, se guarda
   solo su sha256) va en `Authorization: Bearer`, `X-Api-Key` o al final de la dirección (`/mcp/<clave>`). Solo dueño o

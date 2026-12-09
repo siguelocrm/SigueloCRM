@@ -14,6 +14,8 @@ type Borrador = {
   direccion: string;
   ubicacion: string;
   avisos_telefono: string;
+  secretaria_telefono: string;
+  secretaria_nombre: string;
   horario: string;
   zonas: string;
   info_ia: string;
@@ -31,6 +33,8 @@ const aBorrador = (n: Negocio | null, lineas: string[]): Borrador => ({
   direccion: n?.direccion ?? '',
   ubicacion: n?.ubicacion ?? '',
   avisos_telefono: n?.avisos_telefono ?? '',
+  secretaria_telefono: n?.secretaria_telefono ?? '',
+  secretaria_nombre: n?.secretaria_nombre ?? '',
   horario: n?.horario ?? '',
   zonas: n?.zonas ?? '',
   info_ia: n?.info_ia ?? '',
@@ -112,6 +116,13 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
       ...(borrador.avisos_telefono.trim() || (n && 'avisos_telefono' in n)
         ? { avisos_telefono: borrador.avisos_telefono.replace(/\D/g, '').replace(/^(?=[67]\d{7}$)/, '591') || null }
         : {}),
+      // Sin la sección 56 del SQL las columnas no existen: solo se mandan si se usan.
+      ...(borrador.secretaria_telefono.trim() || borrador.secretaria_nombre.trim() || (n && 'secretaria_telefono' in n)
+        ? {
+            secretaria_telefono: borrador.secretaria_telefono.replace(/\D/g, '').replace(/^(?=[67]\d{7}$)/, '591') || null,
+            secretaria_nombre: borrador.secretaria_nombre.trim() || null,
+          }
+        : {}),
       horario: borrador.horario.trim() || null,
       zonas: borrador.zonas.trim() || null,
       info_ia: borrador.info_ia,
@@ -190,6 +201,15 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
           ayuda="Ahí llegan los avisos de la IA, de los pagos y de las redes de este negocio (por ejemplo, el celular del encargado de la sucursal), con su código R para responder. Vacío = tu número de IA → Ajustes → Avisos. Puedes poner el mismo número en varios negocios."
         >
           <input value={borrador.avisos_telefono} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, avisos_telefono: e.target.value })} inputMode="tel" placeholder="Ej. 70000000" className={`${claseCampo} font-normal`} style={estiloCampo} />
+        </Campo>
+        <Campo
+          etiqueta="Secretaria de la sucursal (opcional)"
+          ayuda="Cuando un cliente pide algo muy puntual (un caso especial, coordinar una fecha, hablar con alguien) o la IA tiene que consultarte, le pasa este número para que llame o escriba y lo coordine directo, sin quedarse esperando. Vacío = no da ningún número."
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input value={borrador.secretaria_telefono} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretaria_telefono: e.target.value })} inputMode="tel" placeholder="Su número. Ej. 70000000" className={`${claseCampo} font-normal`} style={estiloCampo} />
+            <input value={borrador.secretaria_nombre} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretaria_nombre: e.target.value })} placeholder="Su nombre (opcional). Ej. Ana" className={`${claseCampo} font-normal`} style={estiloCampo} />
+          </div>
         </Campo>
         <Campo etiqueta="Zonas que atiende" ayuda="Barrios o ciudades cercanos. La IA los usa para sugerir la sucursal más cercana.">
           <input value={borrador.zonas} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, zonas: e.target.value })} placeholder="Ej. Quillacollo, Tiquipaya, Colcapirhua" className={`${claseCampo} font-normal`} style={estiloCampo} />

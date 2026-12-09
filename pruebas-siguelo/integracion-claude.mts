@@ -236,6 +236,21 @@ const iaFila = await uno(`select acciones from siguelo_ia where empresa_id = $1`
 assert.deepEqual([iaFila.acciones.mover_etapa, iaFila.acciones.no_quiere_mas], [true, true]);
 paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA mueva de etapa)');
 
+// La secretaria de una sucursal, desde Claude.
+{
+  await pg.query(`insert into siguelo_negocios (empresa_id, nombre, sucursal) values ($1, 'Club Quillacollo', 'Quillacollo')`, [empresa]);
+  const n1 = /- (n\d+) "Club Quillacollo"/.exec((await herramienta('ver_configuracion')).texto)?.[1];
+  assert.ok(n1, 'el negocio aparece en la configuración');
+  const sec = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ficha', negocio: n1, secretaria_telefono: '71112222', secretaria_nombre: 'Ana' }], aplicar: true });
+  assert.equal(sec.datos.aplicado, true, JSON.stringify(sec.datos));
+  const fila = await uno(`select secretaria_telefono, secretaria_nombre from siguelo_negocios where nombre = 'Club Quillacollo'`);
+  assert.deepEqual([fila.secretaria_telefono, fila.secretaria_nombre], ['59171112222', 'Ana']);
+  assert.match((await herramienta('ver_configuracion')).texto, /secretaria \(la IA da su número[^)]*\): Ana, 59171112222/);
+  const corto = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ficha', negocio: n1, secretaria_telefono: '123' }] });
+  assert.match(corto.datos.problemas[0], /al menos 7 dígitos/);
+}
+paso('Claude pone el número de la secretaria de una sucursal');
+
 // ---------- 7. Clientes y chats ----------
 {
   const claveGerente = await clave(GERENTE);

@@ -161,7 +161,7 @@ export async function leerEstado(c: Config): Promise<Estado> {
   });
   const extrasNegocio = [...negocios.entries()].map(([k, n]) => {
     const r = n.reuniones;
-    return `- ${k} "${n.nombre}": números: ${listaY((asignadasR.data || []).filter((a) => a.negocio_id === n.id).map((a) => (lineasR.data || []).find((l) => l.id === a.linea_id)?.nombre ?? '?')) || 'ninguno'}; ubicación en el mapa: ${n.ubicacion?.trim() ? 'sí' : 'no'}; avisos a: ${n.avisos_telefono || 'el número general'}; grupos: ${(n.grupos || []).map((g) => `"${g.nombre}"`).join(', ') || 'ninguno'}; reuniones: ${r?.activa ? `sí (${r.duracion_min} min${r.enlace ? ', con link' : ', SIN link'})` : 'no'}`;
+    return `- ${k} "${n.nombre}": números: ${listaY((asignadasR.data || []).filter((a) => a.negocio_id === n.id).map((a) => (lineasR.data || []).find((l) => l.id === a.linea_id)?.nombre ?? '?')) || 'ninguno'}; ubicación en el mapa: ${n.ubicacion?.trim() ? 'sí' : 'no'}; avisos a: ${n.avisos_telefono || 'el número general'}; secretaria (la IA da su número al cliente que pide algo muy puntual): ${n.secretaria_telefono ? `${n.secretaria_nombre ? `${n.secretaria_nombre}, ` : ''}${n.secretaria_telefono}` : 'no tiene'}; grupos: ${(n.grupos || []).map((g) => `"${g.nombre}"`).join(', ') || 'ninguno'}; reuniones: ${r?.activa ? `sí (${r.duracion_min} min${r.enlace ? ', con link' : ', SIN link'})` : 'no'}`;
   });
 
   const texto = `ESTADO ACTUAL (${fecha(new Date(ahora).toISOString())}, zona ${c.zona}):
@@ -207,7 +207,7 @@ export const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen rec
 2. Ajustes del seguimiento: {"tipo": "seguimiento", "activo": true/false, "pausado": true/false, "hora_inicio": "08:00", "hora_fin": "20:00", "maximo_diario": 30, "pausa_min_seg": 45, "pausa_max_seg": 120, "min_entre_misma_persona_min": 60, "no_recordar_si_escribio_horas": 24, "stop": {"activo": true, "palabras": ["stop", "baja"], "parecidas": ["no me escriban más"], "respuesta": "Listo, no te escribimos más 🙏"}} (solo lo que cambia)
 3. Que la IA adapte los mensajes de seguimiento: {"tipo": "adaptar", "activo": true/false, "recordatorios": true/false, "reactivaciones": true/false, "instrucciones": "texto"} (solo lo que cambia)
 4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}} (solo lo que cambia)
-5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "..."} (solo lo que cambia)
+5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "...", "secretaria_telefono": "70000000" (el número que la IA le da al cliente que pide algo muy puntual, para que llame o coordine directo; "" = ninguno), "secretaria_nombre": "Ana"} (solo lo que cambia)
 6. Palabras que pasan de etapa: {"tipo": "palabras", "etapa": "e2", "cliente": ["ya pagué"], "parecidas": ["quiero pagar"], "tuyas": ["ya te registré"], "respuesta": "texto opcional"} (las listas completas como deben quedar)`;
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x.replace(',', '.')) : NaN);
@@ -356,6 +356,13 @@ export function validar(a: Record<string, unknown>, e: Estado): Accion | string 
     for (const k of ['horario', 'direccion', 'zonas'] as const) {
       if (typeof a[k] === 'string') { c[k] = (a[k] as string).trim().slice(0, 300) || null; partes.push(`${k === 'direccion' ? 'dirección' : k}: "${c[k] ?? ''}"`); }
     }
+    if (typeof a.secretaria_telefono === 'string') {
+      const t = a.secretaria_telefono.replace(/\D/g, '');
+      if (t && t.length < 7) return 'el número de la secretaria tiene que tener al menos 7 dígitos';
+      c.secretaria_telefono = /^[67]\d{7}$/.test(t) ? `591${t}` : t || null;
+      partes.push(c.secretaria_telefono ? `número de la secretaria: ${c.secretaria_telefono}` : 'sin número de secretaria');
+    }
+    if (typeof a.secretaria_nombre === 'string') { c.secretaria_nombre = a.secretaria_nombre.trim().slice(0, 60) || null; partes.push(`nombre de la secretaria: "${c.secretaria_nombre ?? ''}"`); }
     if (!partes.length) return 'no hay nada que cambiar en la ficha';
     return { tipo, descripcion: `Ficha de "${negocio.nombre}": ${listaY(partes)}`, negocio_id: negocio.id, cambios: c, agregar };
   }
