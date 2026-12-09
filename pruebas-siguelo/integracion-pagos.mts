@@ -252,5 +252,25 @@ assert.equal(p.estado, 'revisar');
 assert.match(p.motivo, /La IA no pudo leer el comprobante/);
 paso('si la IA falla se reintenta, y a la tercera queda para revisar');
 
+// ---------- 9. Otro comprobante del mismo cliente sin que contestes: el mismo código, no uno nuevo ----------
+{
+  await salida();
+  const deGabi = () => filas(`select codigo, pregunta, aprender from siguelo_ia_preguntas where conversacion_id = $1`, [gabi.conv]);
+  const antes = await deGabi();
+  assert.equal(antes.length, 1, 'el primero trae su código');
+  assert.equal(antes[0].aprender, false, 'es un aviso, no una pregunta');
+  avanzar(10 * MIN);
+  await foto(gabi.conv, 'gabi2.jpg');
+  avanzar(5_000);
+  comprobante = buenComprobante({ transaccion: 'TX-0099', senales_edicion: ['otra letra en el monto'], confianza: 0.4 });
+  await revisarPagos(await config());
+  const despues = await deGabi();
+  assert.equal(despues.length, 1, 'no crea otro código');
+  assert.match(despues[0].pregunta, /\nAdemás: ⚠️/);
+  await salida();
+  assert.match(a('59179999999').at(-1)!.texto, new RegExp(`R${antes[0].codigo} tu mensaje`), 'te avisa con el mismo código');
+}
+paso('otro comprobante del mismo cliente sin que contestes usa el mismo código (no se juntan avisos repetidos)');
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log('  →', e.jid, JSON.stringify(e.texto), e.imagen ?? '');

@@ -308,6 +308,11 @@ npm test
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
   así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día
   (`enviadosHoy`) cuenta aparte los mensajes a personas y las publicaciones en grupos (`@g.us`). Prueba en `integracion-masivos.mts`.
+- **Avisos con código no son "consultando"** (`ia/lector.ts`, `pagos/inscripcion.ts`): todo aviso (se inscribió, pagó,
+  molesto) trae un código R para contestarle, pero solo las preguntas (`aprender = true`) dejan a la IA "consultando". Antes
+  un "ya lo inscribí, gracias" la dejaba diciendo "sigo consultándolo". Los avisos de pago de un mismo chat sin contestar
+  (24 h) usan el mismo código (se suma "Además: …") y el "⏳ no mandó sus datos" no se repite. `ver_pendientes` de Claude
+  separa preguntas y avisos.
 - **Conectar con Claude** (Mi empresa → Conectar con Claude, `claude/`, tabla `siguelo_claves_claude`, sección 55): servidor
   MCP en `POST /mcp` (HTTP sin sesión, JSON-RPC: initialize, ping, tools/list, tools/call). La clave (`sgl_…`, se guarda
   solo su sha256) va en `Authorization: Bearer`, `X-Api-Key` o al final de la dirección (`/mcp/<clave>`). Solo dueño o

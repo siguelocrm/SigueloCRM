@@ -951,6 +951,32 @@ await avisosConCupo(30);
 }
 paso('si ya le dijo que lo está consultando, no se lo repite ni crea otro código (te recuerda el mismo), pero la conversación sigue; tu confirmación llega aunque se llegue al máximo de avisos');
 
+// ---------- Un aviso (se inscribió) no es "lo estoy consultando" ----------
+{
+  await pg.query(`update siguelo_ia set avisos = $2::jsonb where empresa_id = $1`, [empresa, JSON.stringify({ activo: true, telefono: '59179999999', linea_id: null, tipos: { pregunta: true, compro: true }, max_dia: 30, juntar_min: 0 })]);
+  const ana = await chat(L1, '59170007792', 'Ana Inscrita');
+  const deAna = () => enviados.filter((e) => e.jid.startsWith('59170007792')).map((e) => String(e.texto));
+  await escribe(ana.conv, 'Ya lo inscribí, muchas gracias');
+  avanzar(MIN);
+  responder = () => ({ resumen: 'Ya se inscribió', puede_responder: true, respuesta: '¡Gracias a ti! 😊', aviso: 'compro', motivo: 'Dice que ya lo inscribió' });
+  await leerPendientes(await config());
+  await salida();
+  const suya = await uno(`select aprender, estado from siguelo_ia_preguntas where conversacion_id = $1`, [ana.conv]);
+  assert.deepEqual([suya.aprender, suya.estado], [false, 'esperando'], 'el aviso trae código para contestarle, pero no es una pregunta');
+  await escribe(ana.conv, '¿A qué hora empieza mañana?');
+  avanzar(MIN);
+  responder = (l) => {
+    assert.ok(!/YA LE DIJISTE QUE LO ESTÁS CONSULTANDO/.test(l.usuario), 'no cree que está consultando algo');
+    return { resumen: 'Pregunta la hora', puede_responder: true, respuesta: 'Mañana empieza a las 15:00 😊' };
+  };
+  await leerPendientes(await config());
+  await salida();
+  assert.equal(deAna().at(-1), 'Mañana empieza a las 15:00 😊');
+  await pg.query(`update siguelo_ia_preguntas set estado = 'respondida'`);
+  await avisosConCupo(30);
+}
+paso('un aviso (se inscribió, pagó, está molesto) no deja a la IA "consultando": le sigue respondiendo normal');
+
 // ---------- Le respondes directo desde el teléfono (o la Bandeja): su pregunta deja de estar pendiente ----------
 {
   const { respondidaEnElChat } = await import(R + 'ia/preguntas.ts');

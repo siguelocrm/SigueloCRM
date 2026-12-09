@@ -185,10 +185,15 @@ await pg.query(
   `insert into siguelo_ia_preguntas (empresa_id, codigo, conversacion_id, linea_id, telefono, nombre, pregunta, estado) values ($1, 12, $2, $3, '59170000004', 'Dani', '¿Hay clases los sábados?', 'esperando')`,
   [empresa, cvDani, L2],
 );
+await pg.query(
+  `insert into siguelo_ia_preguntas (empresa_id, codigo, conversacion_id, linea_id, telefono, nombre, pregunta, estado, aprender) values ($1, 13, $2, $3, '59170000004', 'Dani', 'Ya lo inscribí, gracias', 'esperando', false)`,
+  [empresa, cvDani, L2],
+);
 const pend = await herramienta('ver_pendientes');
-assert.deepEqual(pend.datos.pendientes.map((p: any) => [p.codigo, p.cliente, p.numero]), [['R12', 'Dani', 'Cercado']]);
-assert.equal((await herramienta('ver_pendientes', { numero: 'Quillacollo' })).datos.total, 0);
-assert.deepEqual([pend.datos.total, pend.datos.por_numero, pend.datos.mostrando], [1, { Cercado: 1 }, 1], 'dice cuántas hay de verdad y de qué número');
+assert.deepEqual(pend.datos.preguntas.map((p: any) => [p.codigo, p.cliente, p.numero]), [['R12', 'Dani', 'Cercado']]);
+assert.deepEqual(pend.datos.avisos.map((p: any) => p.codigo), ['R13'], 'un aviso (se inscribió) va aparte de las preguntas');
+assert.equal((await herramienta('ver_pendientes', { numero: 'Quillacollo' })).datos.total_preguntas, 0);
+assert.deepEqual([pend.datos.total_preguntas, pend.datos.total_avisos, pend.datos.preguntas_por_numero], [1, 1, { Cercado: 1 }], 'dice cuántas hay de verdad y de qué número');
 const resp = await herramienta('responder_pendiente', { codigo: 'R12', respuesta: 'Sí, sábados a las 10:00' });
 assert.ok(!resp.error, resp.texto);
 assert.equal(resp.datos.le_llega, '¡Hola Dani! Sí, hay clases los sábados a las 10:00 😊');

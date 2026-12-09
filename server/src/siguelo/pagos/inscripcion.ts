@@ -4,7 +4,7 @@ import { HORA, MIN, fechaDe, instante } from '../horario.js';
 import { registrar } from '../registro.js';
 import { cambiarEtapa } from '../motor.js';
 import { etapasDelEmbudo, negocioDeLinea, telefonoAvisosDe } from '../negocios.js';
-import { aplicarNombre, normalizarTexto } from '../textos.js';
+import { aplicarNombre, normalizarTexto, recortarTexto } from '../textos.js';
 import { llamar } from '../ia/config.js';
 import type { MensajeChat, ParteChat } from '../ia/openai.js';
 import { PROMPT_COMPROBANTE, controlar, elegirCurso, formatoMonto, transaccionNormal, validarLectura } from './comprobante.js';
@@ -186,8 +186,27 @@ async function avisar(x: Vuelta, pago: PagoRow, texto: string): Promise<void> {
   const urgente = /^(⚠️|❌|⏳)/.test(texto);
   const negocio = await negocioDeLinea(pago.linea_id);
   const contacto = urgente ? await contactoDe(pago.contacto_id) : null;
-  const codigo =
+  // Si ya te llegó un aviso de pago de este cliente y no lo contestaste, se usa el mismo código (no uno
+  // nuevo por cada comprobante) y el "no mandó sus datos" no se repite.
+  const { data: abierta } =
     urgente && pago.conversacion_id
+      ? await db
+          .from('siguelo_ia_preguntas')
+          .select('id, codigo, pregunta')
+          .eq('conversacion_id', pago.conversacion_id)
+          .eq('estado', 'esperando')
+          .eq('aprender', false)
+          .gte('creado_en', new Date(Date.now() - 24 * HORA).toISOString())
+          .order('creado_en', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+  const limpio = texto.replace(/\*/g, '').slice(0, 300);
+  if (abierta && texto.startsWith('⏳') && /(^|\n)(Además: )?⏳/.test(abierta.pregunta)) return;
+  if (abierta && !abierta.pregunta.includes(limpio)) await db.from('siguelo_ia_preguntas').update({ pregunta: recortarTexto(`${abierta.pregunta}\nAdemás: ${limpio}`, 500) }).eq('id', abierta.id);
+  const codigo = abierta
+    ? Number(abierta.codigo)
+    : urgente && pago.conversacion_id
       ? await crearPregunta(x.c, {
           conversacion_id: pago.conversacion_id,
           contacto_id: pago.contacto_id,
@@ -195,7 +214,7 @@ async function avisar(x: Vuelta, pago: PagoRow, texto: string): Promise<void> {
           negocio_id: negocio?.id ?? null,
           telefono: pago.telefono,
           nombre: contacto?.nombre || `+${digitos(pago.telefono.split('@')[0])}`,
-          pregunta: texto.replace(/\*/g, '').slice(0, 300),
+          pregunta: limpio,
           aprender: false,
         })
       : null;

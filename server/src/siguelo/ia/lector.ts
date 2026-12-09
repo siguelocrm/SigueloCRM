@@ -607,6 +607,9 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     .select('id, codigo, pregunta')
     .eq('conversacion_id', fila.conversacion_id)
     .eq('estado', 'esperando')
+    // Solo una pregunta de verdad (lo que no sabía). Un aviso (se inscribió, pagó, está molesto) también trae
+    // código, pero no es "lo estoy consultando": antes la IA le decía "sigo consultándolo" a quien solo avisó.
+    .eq('aprender', true)
     .gte('creado_en', new Date(Date.now() - 24 * HORA).toISOString())
     .order('creado_en', { ascending: false })
     .limit(1)

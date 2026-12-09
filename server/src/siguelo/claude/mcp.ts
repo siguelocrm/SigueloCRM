@@ -378,7 +378,8 @@ const HERRAMIENTAS: Herramienta[] = [
   {
     name: 'ver_pendientes',
     title: 'Ver preguntas pendientes',
-    description: 'Las preguntas de clientes que la IA del CRM no supo responder y esperan tu respuesta (códigos R12), de las últimas 72 horas.',
+    description:
+      'Lo que espera tu respuesta (códigos R12) de las últimas 72 horas, en dos listas: "preguntas" (lo que la IA del CRM no supo responder: tu respuesta le llega al cliente y la aprende) y "avisos" (se inscribió, mandó un comprobante para revisar, pagó y no mandó datos, está molesto, pide una persona: puedes contestarle igual con responder_pendiente, pero no hace falta). Empieza por las preguntas.',
     inputSchema: { type: 'object', properties: { numero: { type: 'string', description: 'Opcional: solo las de ese número.' } } },
     annotations: { readOnlyHint: true },
     ejecutar: async (ctx, a) => {
@@ -386,7 +387,7 @@ const HERRAMIENTAS: Herramienta[] = [
       const [{ data }, lineas] = await Promise.all([
         db
           .from('siguelo_ia_preguntas')
-          .select('codigo, nombre, telefono, pregunta, linea_id, creado_en')
+          .select('codigo, nombre, telefono, pregunta, linea_id, creado_en, aprender')
           .eq('empresa_id', ctx.usuario.empresa_id)
           .eq('estado', 'esperando')
           .gte('creado_en', new Date(Date.now() - 72 * 3_600_000).toISOString())
@@ -397,14 +398,21 @@ const HERRAMIENTAS: Herramienta[] = [
       const nombre = new Map(lineas.map((l) => [l.id, l.nombre] as const));
       const filas = (data || []).filter((p) => nombre.has(p.linea_id) && (!linea || p.linea_id === linea.id));
       const corto = (t: string) => (t.length > 300 ? `${t.slice(0, 300)}…` : t);
+      const fila = (p: (typeof filas)[number]) => ({ codigo: `R${p.codigo}`, cliente: p.nombre || `+${String(p.telefono).split('@')[0]}`, numero: nombre.get(p.linea_id), pregunta: corto(String(p.pregunta || '')), desde: p.creado_en });
+      const preguntas = filas.filter((p) => p.aprender !== false);
+      const avisos = filas.filter((p) => p.aprender === false);
       const porNumero: Record<string, number> = {};
-      for (const p of filas) porNumero[nombre.get(p.linea_id)!] = (porNumero[nombre.get(p.linea_id)!] || 0) + 1;
+      for (const p of preguntas) porNumero[nombre.get(p.linea_id)!] = (porNumero[nombre.get(p.linea_id)!] || 0) + 1;
+      const lleno = (data || []).length >= MAX_PENDIENTES_LEIDOS;
+      const verPreguntas = preguntas.slice(0, MAX_PENDIENTES_MOSTRADOS);
+      const verAvisos = avisos.slice(0, Math.max(0, MAX_PENDIENTES_MOSTRADOS - verPreguntas.length));
       return {
-        total: (data || []).length >= MAX_PENDIENTES_LEIDOS ? `${filas.length} o más` : filas.length,
-        por_numero: porNumero,
-        mostrando: Math.min(filas.length, MAX_PENDIENTES_MOSTRADOS),
-        ...(filas.length > MAX_PENDIENTES_MOSTRADOS ? { nota: `Son las ${MAX_PENDIENTES_MOSTRADOS} más nuevas. Para ver otras, pide las de un número.` } : {}),
-        pendientes: filas.slice(0, MAX_PENDIENTES_MOSTRADOS).map((p) => ({ codigo: `R${p.codigo}`, cliente: p.nombre || `+${String(p.telefono).split('@')[0]}`, numero: nombre.get(p.linea_id), pregunta: corto(String(p.pregunta || '')), desde: p.creado_en })),
+        total_preguntas: lleno ? `${preguntas.length} o más` : preguntas.length,
+        total_avisos: lleno ? `${avisos.length} o más` : avisos.length,
+        preguntas_por_numero: porNumero,
+        ...(verPreguntas.length + verAvisos.length < filas.length ? { nota: `Se muestran las ${MAX_PENDIENTES_MOSTRADOS} más nuevas (primero las preguntas). Para ver otras, pide las de un número.` } : {}),
+        preguntas: verPreguntas.map(fila),
+        avisos: verAvisos.map(fila),
       };
     },
   },
