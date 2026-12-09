@@ -605,6 +605,7 @@ export type SigueloDatabase = {
       siguelo_club: Tabla<{ empresa_id: string; url: string; clave_publica: string; usuario: string; contrasena: string; actualizado_en: string }>;
       siguelo_aula: Tabla<{ empresa_id: string; url: string; clave_publica: string; usuario: string; contrasena: string; enlace: string; actualizado_en: string }>;
       siguelo_aula_info: Tabla<{ empresa_id: string; conectado: boolean; cuenta: string | null; enlace: string | null; planes: unknown[]; error: string | null; actualizado_en: string }>;
+      siguelo_claves_claude: Tabla<{ id: string; empresa_id: string; usuario_id: string; nombre: string; huella: string; pista: string; activa: boolean; creado_en: string; usado_en: string | null }>;
       siguelo_club_info: Tabla<{ empresa_id: string; conectado: boolean; vendedor: string | null; sucursales: { id: string; nombre: string; departamento?: string | null }[]; error: string | null; actualizado_en: string }>;
       usuarios: Tabla<{ id: string; empresa_id: string; nombre: string; rol: 'dueno' | 'supervisor' | 'vendedor' | 'atendedor_online'; linea_id: string | null; activo: boolean; creado_en: string }>;
       siguelo_accesos: Tabla<{ usuario_id: string; empresa_id: string; jefe_id: string | null; principal: boolean; todas_lineas: boolean; lineas: string[]; vence_en: string | null; actualizado_en: string }>;

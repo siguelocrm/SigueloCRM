@@ -308,6 +308,14 @@ npm test
   ritmo (`ritmos`, por masivo); entre dos mensajes masivos del mismo número pasan al menos `ritmoMasivos.separacionMs` (15 s),
   así nunca salen juntos. Antes cada número mandaba solo el masivo más antiguo y los demás esperaban. El máximo por día
   (`enviadosHoy`) cuenta aparte los mensajes a personas y las publicaciones en grupos (`@g.us`). Prueba en `integracion-masivos.mts`.
+- **Conectar con Claude** (Mi empresa → Conectar con Claude, `claude/`, tabla `siguelo_claves_claude`, sección 55): servidor
+  MCP en `POST /mcp` (HTTP sin sesión, JSON-RPC: initialize, ping, tools/list, tools/call). La clave (`sgl_…`, se guarda
+  solo su sha256) va en `Authorization: Bearer`, `X-Api-Key` o al final de la dirección (`/mcp/<clave>`). Solo dueño o
+  supervisor, cuenta no bloqueada, ve solo sus líneas; 120 pedidos por minuto por clave; hasta 5 claves por usuario.
+  Herramientas: ver_numeros, ver_etiquetas, ver_grupos, contar_destinatarios, leer_niveles, mandar_prueba, crear_masivo
+  (queda **en pausa** con motivo "Creado desde Claude"), ver_masivos, cambiar_masivo (empezar/pausar/cancelar),
+  editar_masivo, ver_pendientes y responder_pendiente. Reusa los manejadores de `masivos/rutas.ts` (`manejarCrear`, …) con
+  un req/res de mentira. Prueba: `npm run claude`.
 - **Revisar inscritos** (Inscripciones → Revisar inscritos, `pagos/revisar.ts`, rutas `/siguelo/inscritos/candidatos` y
   `/siguelo/inscritos/leer`): de un curso y desde una fecha, junta los pagos (con el plan y el horario del grupo del aula, y si
   tiene cuenta en el aula por su celular) y los chats donde el cliente mandó foto/PDF o escribió algo de pagar o inscribirse.

@@ -6,12 +6,13 @@ import { llamarBackend } from '../../lib/backend';
 import { NAVY, TEAL, BORDE, SOMBRA_CARD, TEXTO_PRIMARIO, TEXTO_SECUNDARIO, TEXTO_TERCIARIO } from '../../lib/tema';
 import LogoEmpresa from '../../components/LogoEmpresa';
 import CamposPersonalizados from './CamposPersonalizados';
+import ConectarClaude from './ConectarClaude';
 
 const PRIMARIO_DEFECTO = '#0B1B33';
 const ACENTO_DEFECTO = 'var(--accent)';
 
 export default function MiEmpresa() {
-  const { empresa, recargarEmpresa } = useAuth();
+  const { empresa, recargarEmpresa, usuario } = useAuth();
   const [colorPrimario, setColorPrimario] = useState(empresa?.color_primario || PRIMARIO_DEFECTO);
   const [colorAcento, setColorAcento] = useState(empresa?.color_acento || ACENTO_DEFECTO);
   const [logoUrl, setLogoUrl] = useState(empresa?.logo_url || '');
@@ -196,6 +197,7 @@ export default function MiEmpresa() {
         </div>
 
         <CamposPersonalizados />
+        {(usuario?.rol === 'dueno' || usuario?.rol === 'supervisor') && <ConectarClaude />}
       </div>
     </div>
   );

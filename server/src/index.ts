@@ -7,6 +7,7 @@ import { redesRouter } from './siguelo/redes/rutas.js';
 import { masivosRouter } from './siguelo/masivos/rutas.js';
 import { aulaRouter } from './siguelo/aula/rutas.js';
 import { inscritosRouter } from './siguelo/pagos/rutas.js';
+import { claudeRouter } from './siguelo/claude/rutas.js';
 import { agenciaRouter } from './siguelo/agencia/rutas.js';
 import { iniciarVigia } from './siguelo/vigia.js';
 import fs from 'node:fs';
@@ -52,6 +53,7 @@ app.use(redesRouter);
 app.use(masivosRouter);
 app.use(aulaRouter);
 app.use(inscritosRouter);
+app.use(claudeRouter);
 app.use(agenciaRouter);
 
 // Para saber si el CRM arrancó bien: el despliegue la consulta después de

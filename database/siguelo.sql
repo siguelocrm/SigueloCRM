@@ -2429,3 +2429,22 @@ alter table siguelo_nivel_interes enable row level security;
 drop policy if exists "siguelo_nivel_interes_select" on siguelo_nivel_interes;
 create policy "siguelo_nivel_interes_select" on siguelo_nivel_interes for select
   using (empresa_id = (select empresa_id from usuario_actual()));
+
+-- ---------- 55. Conectar el CRM con Claude ----------
+-- Claves para que Claude (claude.ai, en "Conectores") use tu CRM: crear y ver masivos, ver y responder tus
+-- preguntas pendientes. Se crean en Mi empresa → Conectar con Claude. Solo se guarda una huella de la clave
+-- (no la clave): si la pierdes, creas otra. Sin políticas: solo las lee el servidor.
+create table if not exists siguelo_claves_claude (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references empresas (id) on delete cascade,
+  usuario_id uuid not null references usuarios (id) on delete cascade,
+  nombre text not null default 'Claude',
+  huella text not null unique,
+  -- Los últimos 4 caracteres, para reconocerla.
+  pista text not null,
+  activa boolean not null default true,
+  creado_en timestamptz not null default now(),
+  usado_en timestamptz
+);
+create index if not exists siguelo_claves_claude_usuario_idx on siguelo_claves_claude (usuario_id);
+alter table siguelo_claves_claude enable row level security;

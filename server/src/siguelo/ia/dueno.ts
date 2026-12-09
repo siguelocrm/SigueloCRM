@@ -71,7 +71,7 @@ const esAcuse = (t: string) => /^(?:\s*(?:ok|okey|okay|gracias|muchas gracias|mi
 
 // Un mensaje tuyo (desde tu número personal): si responde a una pregunta, se usa.
 // Devuelve true si era para un cliente (con código, o la respuesta a la única pregunta esperando).
-async function usarRespuesta(c: Config, lineaDueno: string, texto: string, telDueno: string): Promise<boolean> {
+export async function usarRespuesta(c: Config, lineaDueno: string, texto: string, telDueno: string): Promise<boolean> {
   const limpio = texto.trim();
   if (!limpio) return true;
   const cod = /^\s*R\s?(\d{1,6})\b[\s:.,-]*([\s\S]+)$/i.exec(limpio);

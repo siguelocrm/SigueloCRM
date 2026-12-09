@@ -12,6 +12,9 @@ import { jidDestino } from '../../whatsapp/destino.js';
 import { esNivel, leerNiveles, sinRevisar } from './nivel.js';
 import { MAX_DESTINATARIOS, armarDestinatarios, contenidoMasivo, despertarMasivos, interesesComunes, limpiarTelefono } from './masivos.js';
 
+// Las acciones también las usa la conexión con Claude (siguelo/claude/mcp.ts), con el mismo usuario.
+export type Manejador = (req: Request, res: Response) => Promise<unknown>;
+
 // Mensajes masivos: contar a quiénes les llega, crear, pausar, reanudar,
 // cancelar y mandarte una prueba. Solo dueños y gerentes, y solo desde
 // números a los que tienen acceso.
@@ -72,7 +75,7 @@ function mediaValida(b: Record<string, unknown>): Pick<MasivoRow, 'media_tipo' |
   return tipo && url ? { media_tipo: tipo, media_url: url, media_nombre: typeof b.media_nombre === 'string' ? b.media_nombre.slice(0, 120) : null } : { media_tipo: null, media_url: null, media_nombre: null };
 }
 
-masivosRouter.post('/siguelo/masivos/contar', soloAdmin, async (req, res) => {
+export const manejarContar: Manejador = async (req, res) => {
   const empresaId = await numeroPermitido(req, res, req.body?.linea_id);
   if (!empresaId) return;
   try {
@@ -87,11 +90,11 @@ masivosRouter.post('/siguelo/masivos/contar', soloAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: `No se pudo contar: ${(err as Error).message}. ¿Pegaste la última versión de database/siguelo.sql?` });
   }
-});
+};
 
 // La IA lee una tanda de chats para saber qué tan interesado está cada uno (el navegador lo pide
 // varias veces hasta que no falte ninguno).
-masivosRouter.post('/siguelo/masivos/leer-niveles', soloAdmin, async (req, res) => {
+export const manejarLeerNiveles: Manejador = async (req, res) => {
   const empresaId = await numeroPermitido(req, res, req.body?.linea_id);
   if (!empresaId) return;
   try {
@@ -100,9 +103,9 @@ masivosRouter.post('/siguelo/masivos/leer-niveles', soloAdmin, async (req, res) 
   } catch (err) {
     res.status(500).json({ error: `No se pudieron leer los chats: ${(err as Error).message}. ¿Pegaste la sección 54 de database/siguelo.sql?` });
   }
-});
+};
 
-masivosRouter.post('/siguelo/masivos', soloAdmin, async (req, res) => {
+export const manejarCrear: Manejador = async (req, res) => {
   const b = (req.body ?? {}) as Record<string, unknown>;
   const empresaId = await numeroPermitido(req, res, b.linea_id);
   if (!empresaId) return;
@@ -141,7 +144,9 @@ masivosRouter.post('/siguelo/masivos', soloAdmin, async (req, res) => {
     textos,
     ...media,
     filtro: filtro.origen === 'lista' ? { ...filtro, lista: [] } : filtro,
-    estado: 'programado' as const,
+    // Desde Claude se crea en pausa: empieza cuando confirmas (cambiar_masivo "empezar" o "Reanudar" en Masivos).
+    estado: b.en_pausa === true ? ('pausado' as const) : ('programado' as const),
+    ...(b.en_pausa === true ? { motivo: 'Creado desde Claude: espera tu confirmación para empezar.' } : {}),
     inicia_en: inicia.toISOString(),
     zona_horaria: aj?.zona_horaria || 'America/La_Paz',
     hora_inicio: desde,
@@ -180,9 +185,9 @@ masivosRouter.post('/siguelo/masivos', soloAdmin, async (req, res) => {
   }
   despertarMasivos();
   res.json({ ok: true, id: masivo.id, total: destinatarios.length });
-});
+};
 
-masivosRouter.post('/siguelo/masivos/:id/accion', soloAdmin, async (req, res) => {
+export const manejarAccion: Manejador = async (req, res) => {
   const { data: m } = await db.from('siguelo_masivos').select('*').eq('id', req.params.id).maybeSingle();
   if (!m) return res.status(404).json({ error: 'Ese envío ya no existe.' });
   if (!(await numeroPermitido(req, res, m.linea_id))) return;
@@ -241,11 +246,11 @@ masivosRouter.post('/siguelo/masivos/:id/accion', soloAdmin, async (req, res) =>
   }
   if (accion === 'reanudar') despertarMasivos();
   res.json({ ok: true });
-});
+};
 
 // Te manda el mensaje a ti (o a quien pongas) para que veas cómo llega. No queda en ningún chat.
 // Los grupos de WhatsApp donde está ese número (para publicar el masivo también ahí).
-masivosRouter.post('/siguelo/masivos/grupos', soloAdmin, async (req, res) => {
+export const manejarGrupos: Manejador = async (req, res) => {
   if (!(await numeroPermitido(req, res, req.body?.linea_id))) return;
   const sesion = obtenerSesion(req.body.linea_id);
   if (!sesion || sesion.estado !== 'activo') return res.status(503).json({ error: 'Ese número no está conectado (revisa Conexiones).' });
@@ -258,9 +263,9 @@ masivosRouter.post('/siguelo/masivos/grupos', soloAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: `No se pudieron leer los grupos: ${(err as Error).message}` });
   }
-});
+};
 
-masivosRouter.post('/siguelo/masivos/prueba', soloAdmin, async (req, res) => {
+export const manejarPrueba: Manejador = async (req, res) => {
   const b = (req.body ?? {}) as Record<string, unknown>;
   if (!(await numeroPermitido(req, res, b.linea_id))) return;
   const telefono = limpiarTelefono(String(b.telefono ?? ''));
@@ -279,4 +284,11 @@ masivosRouter.post('/siguelo/masivos/prueba', soloAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: `No se pudo enviar: ${(err as Error).message}` });
   }
-});
+};
+
+masivosRouter.post('/siguelo/masivos/contar', soloAdmin, manejarContar);
+masivosRouter.post('/siguelo/masivos/leer-niveles', soloAdmin, manejarLeerNiveles);
+masivosRouter.post('/siguelo/masivos', soloAdmin, manejarCrear);
+masivosRouter.post('/siguelo/masivos/:id/accion', soloAdmin, manejarAccion);
+masivosRouter.post('/siguelo/masivos/grupos', soloAdmin, manejarGrupos);
+masivosRouter.post('/siguelo/masivos/prueba', soloAdmin, manejarPrueba);

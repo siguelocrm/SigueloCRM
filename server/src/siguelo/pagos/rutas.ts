@@ -1,4 +1,6 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
+
+type Manejador = (req: Request, res: Response) => Promise<unknown>;
 import { requiereRol } from '../../middleware/autenticacion.js';
 import { accesoDe, veLinea } from '../usuarios/accesos.js';
 import { candidatosInscritos, leerInscritos } from './revisar.js';
@@ -12,7 +14,7 @@ const fechaDesde = (v: unknown) => {
   return Number.isNaN(t) ? new Date(Date.now() - 30 * 86_400_000).toISOString() : new Date(t).toISOString();
 };
 
-inscritosRouter.post('/siguelo/inscritos/candidatos', soloAdmin, async (req, res) => {
+export const manejarCandidatos: Manejador = async (req, res) => {
   const yo = await accesoDe(req.usuarioAutenticado!.id);
   if (!yo) return res.status(403).json({ error: 'No tienes acceso.' });
   try {
@@ -22,9 +24,9 @@ inscritosRouter.post('/siguelo/inscritos/candidatos', soloAdmin, async (req, res
   } catch (err) {
     res.status(500).json({ error: `No se pudo revisar: ${(err as Error).message}` });
   }
-});
+};
 
-inscritosRouter.post('/siguelo/inscritos/leer', soloAdmin, async (req, res) => {
+export const manejarLeerInscritos: Manejador = async (req, res) => {
   const yo = await accesoDe(req.usuarioAutenticado!.id);
   if (!yo) return res.status(403).json({ error: 'No tienes acceso.' });
   const ids = Array.isArray(req.body?.conversaciones) ? req.body.conversaciones.filter((x: unknown): x is string => typeof x === 'string') : [];
@@ -35,4 +37,7 @@ inscritosRouter.post('/siguelo/inscritos/leer', soloAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: `No se pudieron leer los chats: ${(err as Error).message}` });
   }
-});
+};
+
+inscritosRouter.post('/siguelo/inscritos/candidatos', soloAdmin, manejarCandidatos);
+inscritosRouter.post('/siguelo/inscritos/leer', soloAdmin, manejarLeerInscritos);
