@@ -280,7 +280,7 @@ paso('clientes: buscar (solo los de sus números), leer el chat, escribirle, cam
   assert.deepEqual([p.accion, p.curso_id], ['confirmar', curso], 'lo mismo que el botón de la pantalla: el servidor lo hace en su vuelta');
   const ins = await herramienta('ver_inscritos', { desde: '2000-01-01', curso: 'online' });
   assert.deepEqual(ins.datos.por_curso, [{ curso: 'Curso Online de Ajedrez', inscritos: 1, sin_terminar: 0, monto: 'Bs 150' }], ins.texto);
-  assert.equal(ins.datos.lista[0].cliente, 'Ana');
+  assert.deepEqual([ins.datos.lista[0].cliente, ins.datos.lista[0].telefono], ['Ana', '+59170000001'], 'con el teléfono desde el que pagó');
   const rev = await herramienta('revisar_inscritos', { curso: 'online', desde: '2000-01-01' });
   assert.ok(!rev.error, rev.texto);
   assert.equal(rev.datos.faltan_leer, 0);

@@ -129,7 +129,7 @@ export const HERRAMIENTAS_PAGOS: Herramienta[] = [
   {
     name: 'ver_inscritos',
     title: 'Ver los inscritos',
-    description: 'Cuántos se inscribieron (pagos confirmados) y cuánto entró, por curso, desde una fecha (por defecto, desde el día 1 de este mes). Con "curso", también la lista de nombres.',
+    description: 'Cuántos se inscribieron (pagos confirmados) y cuánto entró, por curso, desde una fecha (por defecto, desde el día 1 de este mes). Con "curso", también la lista: nombre, el teléfono de WhatsApp desde el que pagó (normalmente el del papá o la mamá) y los datos que mandó.',
     inputSchema: {
       type: 'object',
       properties: { desde: { type: 'string', description: 'Fecha (por ejemplo 2026-12-01).' }, curso: { type: 'string', description: 'Opcional: la lista de un curso.' } },
@@ -156,7 +156,7 @@ export const HERRAMIENTAS_PAGOS: Herramienta[] = [
         const ids = [...new Set(filas.map((p) => p.contacto_id).filter((x): x is string => !!x))];
         const { data: contactos } = ids.length ? await db.from('contactos').select('id, nombre').in('id', ids) : { data: [] };
         const nombre = new Map((contactos || []).map((c) => [c.id, c.nombre] as const));
-        lista = filas.map((p) => ({ cliente: (p.contacto_id && nombre.get(p.contacto_id)) || `+${digitos(p.telefono.split('@')[0])}`, estado: ESTADOS[p.estado] ?? p.estado, monto: p.monto, datos: p.datos, fecha: fecha(p.creado_en) }));
+        lista = filas.map((p) => ({ cliente: (p.contacto_id && nombre.get(p.contacto_id)) || `+${digitos(p.telefono.split('@')[0])}`, telefono: `+${digitos(p.telefono.split('@')[0])}`, estado: ESTADOS[p.estado] ?? p.estado, monto: p.monto, datos: p.datos, fecha: fecha(p.creado_en) }));
       }
       return { desde: desde.slice(0, 10), por_curso: porCurso, ...(lista ? { lista } : {}) };
     },
