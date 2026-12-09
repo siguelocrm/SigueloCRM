@@ -186,6 +186,7 @@ await pg.query(
 const pend = await herramienta('ver_pendientes');
 assert.deepEqual(pend.datos.pendientes.map((p: any) => [p.codigo, p.cliente, p.numero]), [['R12', 'Dani', 'Cercado']]);
 assert.equal((await herramienta('ver_pendientes', { numero: 'Quillacollo' })).datos.total, 0);
+assert.deepEqual([pend.datos.total, pend.datos.por_numero, pend.datos.mostrando], [1, { Cercado: 1 }, 1], 'dice cuántas hay de verdad y de qué número');
 const resp = await herramienta('responder_pendiente', { codigo: 'R12', respuesta: 'Sí, sábados a las 10:00' });
 assert.ok(!resp.error, resp.texto);
 assert.equal(resp.datos.le_llega, '¡Hola Dani! Sí, hay clases los sábados a las 10:00 😊');

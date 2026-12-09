@@ -9,6 +9,9 @@ import { manejarAccion, manejarContar, manejarCrear, manejarGrupos, manejarLeerN
 import type { UsuarioAutenticado } from '../../middleware/autenticacion.js';
 import { dentroDelLimite, usuarioDeClave } from './claves.js';
 
+export const MAX_PENDIENTES_LEIDOS = 500;
+export const MAX_PENDIENTES_MOSTRADOS = 60;
+
 // Conexión con Claude (claude.ai → Conectores → conector personalizado): un servidor MCP en /mcp.
 // Claude llama a estas herramientas con tu clave (Mi empresa → Conectar con Claude). Cada herramienta usa
 // las mismas funciones que la página (mismas validaciones, topes y permisos por número). Los masivos que
@@ -387,14 +390,20 @@ const HERRAMIENTAS: Herramienta[] = [
           .eq('estado', 'esperando')
           .gte('creado_en', new Date(Date.now() - 72 * 3_600_000).toISOString())
           .order('creado_en', { ascending: false })
-          .limit(100),
+          .limit(MAX_PENDIENTES_LEIDOS),
         lineasQueVe(ctx),
       ]);
       const nombre = new Map(lineas.map((l) => [l.id, l.nombre] as const));
       const filas = (data || []).filter((p) => nombre.has(p.linea_id) && (!linea || p.linea_id === linea.id));
+      const corto = (t: string) => (t.length > 300 ? `${t.slice(0, 300)}…` : t);
+      const porNumero: Record<string, number> = {};
+      for (const p of filas) porNumero[nombre.get(p.linea_id)!] = (porNumero[nombre.get(p.linea_id)!] || 0) + 1;
       return {
-        total: filas.length,
-        pendientes: filas.map((p) => ({ codigo: `R${p.codigo}`, cliente: p.nombre || `+${String(p.telefono).split('@')[0]}`, numero: nombre.get(p.linea_id), pregunta: p.pregunta, desde: p.creado_en })),
+        total: (data || []).length >= MAX_PENDIENTES_LEIDOS ? `${filas.length} o más` : filas.length,
+        por_numero: porNumero,
+        mostrando: Math.min(filas.length, MAX_PENDIENTES_MOSTRADOS),
+        ...(filas.length > MAX_PENDIENTES_MOSTRADOS ? { nota: `Son las ${MAX_PENDIENTES_MOSTRADOS} más nuevas. Para ver otras, pide las de un número.` } : {}),
+        pendientes: filas.slice(0, MAX_PENDIENTES_MOSTRADOS).map((p) => ({ codigo: `R${p.codigo}`, cliente: p.nombre || `+${String(p.telefono).split('@')[0]}`, numero: nombre.get(p.linea_id), pregunta: corto(String(p.pregunta || '')), desde: p.creado_en })),
       };
     },
   },
