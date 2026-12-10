@@ -140,12 +140,18 @@ export function textoSecretarias(n: Partial<ConSecretarias> | null | undefined):
   return `${lista.slice(0, -1).map(una).join(', ')} o ${una(lista.at(-1)!)}`;
 }
 
+// Una sola persona: si el nombre ya dice su cargo ("Prof. Gustavo", "Encargado Luis"), no se la llama secretaria.
+const CARGO = /^(prof|profe|profesor|profesora|lic|ing|dr|dra|director|directora|gerente|encargad[oa]|coordinador|coordinadora|responsable)\b/i;
+function unaPersona(x: Secretaria, donde: string): string {
+  return CARGO.test(x.nombre.trim()) ? `al ${x.nombre} al ${x.telefono}` : `a ${x.nombre}, la secretaria de ${donde}, al ${x.telefono}`;
+}
+
 // La línea que se agrega al "déjame consultarlo": así el cliente puede llamar o coordinar directo con
 // la secretaria de la sucursal y no queda esperando. Vacío si el negocio no tiene secretaria.
 export function lineaSecretaria(n: (Partial<ConSecretarias> & Pick<NegocioRow, 'nombre' | 'sucursal'>) | null | undefined, trato?: string): string {
   const lista = secretariasDe(n);
   if (!lista.length || !n) return '';
   const donde = n.sucursal?.trim() || n.nombre;
-  const quien = lista.length > 1 ? `a la secretaria de ${donde}: ${textoSecretarias(n)}` : lista[0].nombre ? `a ${lista[0].nombre}, la secretaria de ${donde}, al ${lista[0].telefono}` : `a la secretaria de ${donde} ${textoSecretarias(n)}`;
+  const quien = lista.length > 1 ? `a la secretaria de ${donde}: ${textoSecretarias(n)}` : lista[0].nombre ? unaPersona(lista[0], donde) : `a la secretaria de ${donde} ${textoSecretarias(n)}`;
   return trato === 'usted' ? `📞 Si prefiere coordinarlo directo, puede llamar o escribir ${quien}.` : `📞 Si prefieres coordinarlo directo, puedes llamar o escribir ${quien}.`;
 }

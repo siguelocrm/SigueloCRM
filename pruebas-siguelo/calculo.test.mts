@@ -232,4 +232,11 @@ t('club: lo que falta y juntar lo nuevo con lo de antes', () => {
     assert.equal(JSON.parse(cuerpo).messages[0].content, 'Hola ');
   });
 }
+// ---------- contacto directo de la sucursal ----------
+t('si el nombre dice su cargo no se le llama secretaria', () => {
+  const n = { nombre: 'Club Online', sucursal: 'Bolivia', secretarias: [{ nombre: 'Prof. Gustavo', telefono: '59162985629' }] };
+  assert.equal(T.lineaSecretaria(n), '📞 Si prefieres coordinarlo directo, puedes llamar o escribir al Prof. Gustavo al 62985629.');
+  const j = { nombre: 'Club El Alto', sucursal: 'El Alto', secretarias: [{ nombre: 'Jaci', telefono: '59176267841' }] };
+  assert.equal(T.lineaSecretaria(j), '📞 Si prefieres coordinarlo directo, puedes llamar o escribir a Jaci, la secretaria de El Alto, al 76267841.');
+});
 console.log(`\n${ok} pruebas OK`);

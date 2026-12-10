@@ -667,7 +667,7 @@ const cSec1 = await chat(L1, '59170007801', 'Mía');
 await escribe(cSec1.conv, 'Quiero coordinar una clase especial para el cumpleaños de mi hijo el sábado');
 avanzar(MIN);
 responder = (l) => {
-  assert.match(l.sistema, /Secretaria de la sucursal \(para llamar o coordinar directo\): Ana al 71112222/, 'la IA tiene el número de la secretaria en la ficha');
+  assert.match(l.sistema, /Secretaria o encargado de la sucursal \(para llamar o coordinar directo\): Ana al 71112222/, 'la IA tiene el número de la secretaria en la ficha');
   assert.match(l.sistema, /algo muy específico[\s\S]*número de la secretaria/, 'y sabe cuándo darlo');
   return { resumen: 'Clase especial de cumpleaños', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Quiere una clase especial el sábado', aviso: 'pregunta', seguir: '' };
 };
@@ -695,7 +695,7 @@ const cSec4 = await chat(L1, '59170007804', 'Rosa');
 await escribe(cSec4.conv, 'Necesito cambiar el horario de mi hija solo por esta semana');
 avanzar(MIN);
 responder = (l) => {
-  assert.match(l.sistema, /Secretaria de la sucursal \(para llamar o coordinar directo\): Grecia \(turno mañana\) al 60605088 o Nilda \(turno tarde\) al 75924514/);
+  assert.match(l.sistema, /Secretaria o encargado de la sucursal \(para llamar o coordinar directo\): Grecia \(turno mañana\) al 60605088 o Nilda \(turno tarde\) al 75924514/);
   return { resumen: 'Cambio de horario', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Quiere cambiar el horario esta semana', aviso: 'pregunta', seguir: '' };
 };
 await leerPendientes(await config());
@@ -712,7 +712,7 @@ const cSec3 = await chat(L1, '59170007803', 'Ugo');
 await escribe(cSec3.conv, '¿Hacen clases a domicilio?');
 avanzar(MIN);
 responder = (l) => {
-  assert.doesNotMatch(l.sistema, /Secretaria de la sucursal|número de la secretaria/);
+  assert.doesNotMatch(l.sistema, /Secretaria o encargado de la sucursal|número de la secretaria/);
   return { resumen: 'Clases a domicilio', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Pregunta por clases a domicilio', aviso: 'pregunta', seguir: '' };
 };
 await leerPendientes(await config());
