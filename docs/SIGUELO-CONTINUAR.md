@@ -484,6 +484,12 @@ npm test
   y recibos de pagos en la sucursal. Ahora queda "revisar" con el detalle "Pagado a: …" y al cliente se le dice que se está
   revisando. Lo correcto a largo plazo: un curso por sucursal con su cuenta y su QR.
 
+- **Frases comunes de anuncios** (sin SQL): `FRASES_COMUNES` en `anuncios.ts` (los textos que WhatsApp deja escritos al tocar
+  "Enviar mensaje": "Quiero más información", "Vi su anuncio"…) se reconocen siempre junto con las tuyas. Una frase solo
+  cuenta si inicia el chat (`esInicioDeChat`: el cliente no escribió en esa conversación el día anterior). Claude y el
+  asistente guardan tus frases con la acción `frases_anuncio`. El contacto directo de una sucursal puede ser un encargado
+  ("Prof. Gustavo"): si el nombre empieza con un cargo no se le llama secretaria (`textos.ts`).
+
 ### Pendientes conocidos e ideas
 - La IA no ve las fotos del cliente (salvo comprobantes en Pagos).
 - El selector de etapa dentro del chat (curso: `HiloMensajes`/`PanelContacto`) lista etapas de todos los embudos.

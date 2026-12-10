@@ -11,7 +11,7 @@ import { claseCampo, estiloCampo } from '../seguimiento/estilos';
 const REDES = ['Facebook Ads', 'Instagram Ads', 'TikTok Ads'] as const;
 type Frase = { texto: string; red: (typeof REDES)[number] };
 type Numero = { linea_id: string; numero: string; chats_nuevos: number; de_anuncios: number; por_red: Record<string, number>; ganados: number };
-type Reporte = { total: number; por_red: Record<string, number>; numeros: Numero[]; anuncios: { anuncio: string; red: string; chats: number }[]; frases: Frase[] };
+type Reporte = { total: number; por_red: Record<string, number>; numeros: Numero[]; anuncios: { anuncio: string; red: string; chats: number }[]; frases: Frase[]; comunes?: string[] };
 
 const DIA = 86_400_000;
 const PERIODOS = [
@@ -139,8 +139,13 @@ export default function ReporteAnuncios() {
           <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Frases de tus anuncios</span>
         </div>
         <p className="text-[12.5px] leading-relaxed" style={{ color: TEXTO_SECUNDARIO }}>
-          Los anuncios de Facebook e Instagram que abren WhatsApp casi siempre se reconocen solos. Para no perder ninguno (y para TikTok, que no lo avisa), pon aquí el mensaje que tu anuncio deja escrito al cliente. Usa una frase que la gente no escriba por su cuenta, por ejemplo <b>"Hola, vi su anuncio y quiero información"</b>: con "Hola, quiero información" también contarían clientes que no vienen del anuncio.
+          Los anuncios de Facebook e Instagram que abren WhatsApp casi siempre se reconocen solos. Para no perder ninguno (y para TikTok, que no lo avisa), pon aquí el mensaje que tu anuncio deja escrito al cliente. Usa una frase que la gente no escriba por su cuenta, por ejemplo <b>"Hola, vi su anuncio y quiero información"</b>: con "Hola, quiero información" también contarían clientes que no vienen del anuncio. Una frase solo cuenta si es el primer mensaje del chat.
         </p>
+        {!!datos?.comunes?.length && (
+          <p className="text-[12px] leading-relaxed" style={{ color: TEXTO_TERCIARIO }}>
+            Además, siempre se reconocen los textos que WhatsApp deja escritos en un anuncio: {datos.comunes.map((x) => `"${x}"`).join(', ')}.
+          </p>
+        )}
         {frases.map((f, i) => (
           <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2 items-center">
             <input value={f.texto} onChange={(e) => setFrases(frases.map((x, j) => (j === i ? { ...x, texto: e.target.value } : x)))} placeholder="Ej. Hola, vi su anuncio y quiero información" className={`${claseCampo} font-normal flex-1 min-w-0`} style={estiloCampo} />

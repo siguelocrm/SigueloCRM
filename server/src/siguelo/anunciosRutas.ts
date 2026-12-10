@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { requiereRol } from '../middleware/autenticacion.js';
 import { db } from './db.js';
 import { accesoDe, veLinea } from './usuarios/accesos.js';
-import { frasesDe, limpiarFrases, olvidarFrases, reporteAnuncios, revisarChatsAnteriores } from './anuncios.js';
+import { FRASES_COMUNES, frasesDe, frasesParaDetectar, limpiarFrases, olvidarFrases, reporteAnuncios, revisarChatsAnteriores } from './anuncios.js';
 
 // Reportes → Anuncios: cuántos clientes llegaron por anuncios a cada número, y tus frases del anuncio.
 export const anunciosRouter = Router();
@@ -27,7 +27,7 @@ export async function manejarReporte(req: Request, res: Response) {
   const suyas = (lineas || []).filter((l) => veLinea(yo, l.id));
   try {
     const reporte = await reporteAnuncios(yo.empresa_id, suyas, desde.toISOString(), hasta.toISOString());
-    res.json({ desde: desde.toISOString(), hasta: hasta.toISOString(), frases: await frasesDe(yo.empresa_id), ...reporte });
+    res.json({ desde: desde.toISOString(), hasta: hasta.toISOString(), frases: await frasesDe(yo.empresa_id), comunes: FRASES_COMUNES.map((f) => f.texto), ...reporte });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -41,7 +41,7 @@ export async function manejarFrases(req: Request, res: Response) {
   if (error) return res.status(500).json({ error: /does not exist|relation/i.test(error.message) ? 'Falta pegar la sección 57 del SQL en Supabase.' : error.message });
   olvidarFrases();
   // Los chats de los últimos 90 días que empezaron con una de estas frases también cuentan.
-  const anteriores = await revisarChatsAnteriores(yo.empresa_id, frases).catch((err) => { console.error('Anuncios: no se pudieron revisar los chats anteriores:', (err as Error).message); return 0; });
+  const anteriores = await revisarChatsAnteriores(yo.empresa_id, await frasesParaDetectar(yo.empresa_id)).catch((err) => { console.error('Anuncios: no se pudieron revisar los chats anteriores:', (err as Error).message); return 0; });
   res.json({ frases, anteriores });
 }
 

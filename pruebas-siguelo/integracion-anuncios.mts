@@ -110,4 +110,17 @@ paso('con tus frases del anuncio cuentan los nuevos (también TikTok) y los chat
   paso('el reporte cuenta por número (de cuántos chats nuevos), por red y por anuncio, y cuántos compraron');
 }
 
+// 6. Los textos que WhatsApp deja escritos en un anuncio se reconocen siempre, pero solo si inician el chat.
+{
+  const cvD = await chat(L1, '59170000008', '¡Hola! Quiero más información.');
+  assert.equal(await revisarAnuncio({ lineaId: L1, conversacionId: cvD, telefono: '59170000008', texto: '¡Hola! Quiero más información.', msg: { message: { conversation: '¡Hola! Quiero más información.' } } }), true);
+  assert.deepEqual([(await filas(cvD))[0].red, (await filas(cvD))[0].como], ['Facebook Ads', 'frase']);
+  // Un cliente que ya venía conversando y a mitad pide "más información" no cuenta como anuncio.
+  const cvE = await chat(L1, '59170000009', 'Hola, buenas tardes', new Date(Date.now() - 2 * 3_600_000).toISOString());
+  await pg.query(`insert into mensajes (conversacion_id, remitente, tipo, contenido) values ($1, 'cliente', 'texto', 'Quiero más información del horario')`, [cvE]);
+  assert.equal(await revisarAnuncio({ lineaId: L1, conversacionId: cvE, telefono: '59170000009', texto: 'Quiero más información del horario', msg: { message: { conversation: 'Quiero más información del horario' } } }), false);
+  assert.equal((await filas(cvE)).length, 0);
+  paso('los textos que deja escrito un anuncio ("Quiero más información") cuentan siempre, solo si inician el chat');
+}
+
 console.log(`\n${ok} pasos OK`);

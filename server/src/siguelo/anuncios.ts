@@ -13,6 +13,23 @@ export type Red = (typeof REDES)[number];
 export type Frase = { texto: string; red: Red };
 export type DatoAnuncio = { red: Red; anuncio: string | null; anuncio_id: string | null };
 
+// Los textos que WhatsApp deja escritos cuando el cliente toca "Enviar mensaje" en un anuncio sin mensaje
+// propio, y los que la gente escribe al venir de uno. Siempre se reconocen, además de tus frases; solo
+// cuentan si inician el chat (ver esInicioDeChat), así un "quiero más información" a mitad de una charla no cuenta.
+export const FRASES_COMUNES: Frase[] = [
+  'Quiero más información',
+  'Me pueden dar más información',
+  'Puedes darme más información',
+  'Puedo obtener más información',
+  'Más información sobre esto',
+  'Vi su anuncio',
+  'Vi tu anuncio',
+  'Vi el anuncio',
+  'Vi su publicación',
+  'Vi tu publicación',
+  'Vi su publicidad',
+].map((texto) => ({ texto, red: 'Facebook Ads' as Red }));
+
 const MIN = 60_000;
 // Un mismo chat cuenta una vez por día (el cliente que vuelve a tocar el anuncio al otro día cuenta otra vez).
 const REPETIDO_MS = 24 * 60 * MIN;
@@ -81,6 +98,25 @@ export async function frasesDe(empresaId: string): Promise<Frase[]> {
   return frases;
 }
 
+// Tus frases y las comunes (las tuyas primero: si coinciden las dos, manda la red que elegiste).
+export async function frasesParaDetectar(empresaId: string): Promise<Frase[]> {
+  const propias = await frasesDe(empresaId);
+  const vistas = new Set(propias.map((f) => normalizarFrase(f.texto)));
+  return [...propias, ...FRASES_COMUNES.filter((f) => !vistas.has(normalizarFrase(f.texto)))];
+}
+
+// Una frase solo cuenta si inicia el chat: el cliente no había escrito en esa conversación el día anterior.
+async function esInicioDeChat(conversacionId: string, cuando: string): Promise<boolean> {
+  const { count } = await db
+    .from('mensajes')
+    .select('id', { count: 'exact', head: true })
+    .eq('conversacion_id', conversacionId)
+    .eq('remitente', 'cliente')
+    .gte('creado_en', new Date(Date.parse(cuando) - REPETIDO_MS).toISOString())
+    .lt('creado_en', cuando);
+  return !count;
+}
+
 type Anotar = { empresaId: string; lineaId: string; conversacionId: string; telefono: string; texto: string | null; dato: DatoAnuncio | null; frase: Frase | null; cuando?: string };
 
 // Anota el chat (una vez por día) y, si el contacto todavía no tiene origen, le pone la red.
@@ -126,8 +162,10 @@ export async function revisarAnuncio(a: { lineaId: string; conversacionId: strin
     const dato = a.msg ? anuncioDelMensaje(a.msg) : null;
     const { data: linea } = await db.from('lineas_whatsapp').select('empresa_id').eq('id', a.lineaId).maybeSingle();
     if (!linea?.empresa_id) return false;
-    const frase = dato ? null : fraseQueCoincide(a.texto, await frasesDe(linea.empresa_id));
+    const frase = dato ? null : fraseQueCoincide(a.texto, await frasesParaDetectar(linea.empresa_id));
     if (!dato && !frase) return false;
+    // El mensaje ya está guardado: se mira si hubo otro del cliente en el día anterior (un minuto antes de este).
+    if (!dato && !(await esInicioDeChat(a.conversacionId, new Date(Date.now() - MIN).toISOString()))) return false;
     return await anotar({ empresaId: linea.empresa_id, lineaId: a.lineaId, conversacionId: a.conversacionId, telefono: a.telefono, texto: a.texto, dato, frase });
   } catch (err) {
     console.error(`[${a.lineaId}] No se pudo anotar el anuncio:`, (err as Error).message);
@@ -160,6 +198,7 @@ export async function revisarChatsAnteriores(empresaId: string, frases: Frase[],
     for (const m of mensajes) {
       const c = deConv.get(m.conversacion_id);
       if (!c || vistos.has(c.id) || !fraseQueCoincide(m.contenido, [f])) continue;
+      if (!(await esInicioDeChat(c.id, m.creado_en))) continue;
       vistos.add(c.id);
       if (await anotar({ empresaId, lineaId: c.linea_id, conversacionId: c.id, telefono: c.contacto_telefono, texto: m.contenido, dato: null, frase: f, cuando: m.creado_en })) anotados++;
     }

@@ -6,6 +6,7 @@ import { REGLA_ESTILO, describirEstilo } from './contexto.js';
 import type { Adaptar, AjustesRow, EtapaConfigRow, IaRow, MensajeAsistenteRow, NegocioRow, PalabrasEtapa, Secuencia } from '../tipos.js';
 import { recortarTexto, textoSecretarias } from '../textos.js';
 import { CONSULTAS, EXPLICACION_RESULTADOS, consultarDatos } from './datos.js';
+import { FRASES_COMUNES, frasesDe, frasesParaDetectar, limpiarFrases, olvidarFrases, revisarChatsAnteriores, type Frase } from '../anuncios.js';
 
 // El asistente: le escribes en la pantalla IA, te explica cómo funciona todo y
 // cómo está configurado, y te propone cambios ("pon las reactivaciones a 1, 3,
@@ -22,7 +23,8 @@ export type Accion =
   | { tipo: 'adaptar'; descripcion: string; cambios: Partial<Adaptar> }
   | { tipo: 'ia'; descripcion: string; cambios: Partial<IaRow> }
   | { tipo: 'ficha'; descripcion: string; negocio_id: string; cambios: Partial<NegocioRow>; agregar?: string }
-  | { tipo: 'palabras'; descripcion: string; etapa_id: string; palabras: PalabrasEtapa };
+  | { tipo: 'palabras'; descripcion: string; etapa_id: string; palabras: PalabrasEtapa }
+  | { tipo: 'frases_anuncio'; descripcion: string; frases: Frase[] };
 
 const HISTORIA = 12; // mensajes anteriores que ve el asistente
 const MAX_ACCIONES = 10;
@@ -164,6 +166,7 @@ export async function leerEstado(c: Config): Promise<Estado> {
     return `- ${k} "${n.nombre}": números: ${listaY((asignadasR.data || []).filter((a) => a.negocio_id === n.id).map((a) => (lineasR.data || []).find((l) => l.id === a.linea_id)?.nombre ?? '?')) || 'ninguno'}; ubicación en el mapa: ${n.ubicacion?.trim() ? 'sí' : 'no'}; avisos a: ${n.avisos_telefono || 'el número general'}; secretarias (la IA da su número al cliente que pide algo muy puntual): ${textoSecretarias(n) || 'no tiene'}; grupos: ${(n.grupos || []).map((g) => `"${g.nombre}"`).join(', ') || 'ninguno'}; reuniones: ${r?.activa ? `sí (${r.duracion_min} min${r.enlace ? ', con link' : ', SIN link'})` : 'no'}`;
   });
 
+  const frasesPropias = await frasesDe(empresaId).catch(() => [] as Frase[]);
   const texto = `ESTADO ACTUAL (${fecha(new Date(ahora).toISOString())}, zona ${c.zona}):
 
 SEGUIMIENTO: ${!aj ? 'todavía no se configuró' : `${aj.activo ? (aj.pausado ? `en pausa (${aj.motivo_pausa || 'a mano'})` : 'activo') : 'apagado'}; horario ${aj.hora_inicio} a ${aj.hora_fin}; máximo ${aj.maximo_diario} por día por número; pausa entre envíos ${aj.pausa_min_seg}–${aj.pausa_max_seg} s; mínimo ${aj.min_entre_misma_persona_min} min entre dos mensajes automáticos a la misma persona; no recuerda a quien escribió hace menos de ${aj.no_recordar_si_escribio_horas} h; stop: ${aj.stop?.activo ? JSON.stringify(aj.stop.palabras) : 'apagado'}; la IA adapta los mensajes: ${aj.adaptar?.activo ? `sí (recordatorios: ${aj.adaptar.recordatorios ? 'sí' : 'no'}, reactivaciones: ${aj.adaptar.reactivaciones ? 'sí' : 'no'})${aj.adaptar.instrucciones ? `, instrucciones: "${recortar(aj.adaptar.instrucciones, 300)}"` : ''}` : 'no'}`}
@@ -191,6 +194,8 @@ ${lineasRapidas.join('\n') || '(ninguna)'}
 BOT Y FLUJOS:
 ${lineasBot.join('\n') || '(ninguno)'}
 
+FRASES DE LOS ANUNCIOS (cuentan como cliente de anuncio si inician el chat): tuyas: ${frasesPropias.map((f) => `"${f.texto}" (${f.red})`).join(', ') || 'ninguna'}; comunes (siempre): ${FRASES_COMUNES.map((f) => `"${f.texto}"`).join(', ')}
+
 LO ÚLTIMO QUE PASÓ (registro del seguimiento, la IA y los pagos; lo más nuevo primero):
 ${(registroR.data || []).map((r) => `- [${fecha(r.creado_en)}] ${recortar(r.texto, 200)}`).join('\n') || '(nada todavía)'}`;
 
@@ -208,7 +213,8 @@ export const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen rec
 3. Que la IA adapte los mensajes de seguimiento: {"tipo": "adaptar", "activo": true/false, "recordatorios": true/false, "reactivaciones": true/false, "instrucciones": "texto"} (solo lo que cambia)
 4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}} (solo lo que cambia)
 5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "...", "secretarias": [{"nombre": "Ana (turno mañana)", "telefono": "70000000"}] (la lista completa de secretarias de la sucursal: la IA le da su número al cliente que pide algo muy puntual, para que llame o coordine directo; [] = ninguna)} (solo lo que cambia)
-6. Palabras que pasan de etapa: {"tipo": "palabras", "etapa": "e2", "cliente": ["ya pagué"], "parecidas": ["quiero pagar"], "tuyas": ["ya te registré"], "respuesta": "texto opcional"} (las listas completas como deben quedar)`;
+6. Palabras que pasan de etapa: {"tipo": "palabras", "etapa": "e2", "cliente": ["ya pagué"], "parecidas": ["quiero pagar"], "tuyas": ["ya te registré"], "respuesta": "texto opcional"} (las listas completas como deben quedar)
+7. Frases de los anuncios (para contar los clientes que llegan por anuncios cuando WhatsApp no trae el dato del anuncio, y los de TikTok): {"tipo": "frases_anuncio", "frases": [{"texto": "Hola, vi su anuncio de vacaciones", "red": "Facebook Ads" | "Instagram Ads" | "TikTok Ads"}]} (la lista completa como debe quedar; las frases comunes ya se reconocen siempre; una frase cuenta solo si es el primer mensaje del chat)`;
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x.replace(',', '.')) : NaN);
 const entero = (x: unknown, min: number, max: number) => {
@@ -391,6 +397,11 @@ export function validar(a: Record<string, unknown>, e: Estado): Accion | string 
     ].filter(Boolean) as string[];
     return { tipo, descripcion: `Palabras que pasan a "${etapa.nombre}": ${partes.join('; ') || 'ninguna'}`, etapa_id: etapa.id, palabras };
   }
+  if (tipo === 'frases_anuncio') {
+    const frases = limpiarFrases(a.frases);
+    if (!Array.isArray(a.frases)) return 'falta la lista de frases';
+    return { tipo, descripcion: `Frases de los anuncios: ${frases.map((f) => `"${f.texto}" (${f.red})`).join(', ') || 'ninguna propia'}`, frases };
+  }
   return `no sé hacer "${tipo}"`;
 }
 
@@ -504,6 +515,14 @@ export async function aplicarUna(empresaId: string, a: Accion): Promise<void> {
     }
     falla((await db.from('siguelo_negocios').update({ ...cambios, actualizado_en: ahora }).eq('id', a.negocio_id).eq('empresa_id', empresaId)).error);
     return olvidarNegocios();
+  }
+  if (a.tipo === 'frases_anuncio') {
+    const { error } = await db.from('siguelo_anuncio_ajustes').upsert({ empresa_id: empresaId, frases: a.frases, actualizado_en: ahora }, { onConflict: 'empresa_id' });
+    falla(error);
+    olvidarFrases();
+    // Los chats de los últimos 90 días que empezaron con una de estas frases también cuentan.
+    await revisarChatsAnteriores(empresaId, await frasesParaDetectar(empresaId));
+    return;
   }
   if (a.tipo === 'palabras') {
     const { data: fila } = await db.from('siguelo_etapas').select('id').eq('empresa_id', empresaId).eq('etapa_id', a.etapa_id).is('negocio_id', null).maybeSingle();

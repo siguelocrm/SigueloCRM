@@ -256,6 +256,15 @@ paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA
 }
 paso('Claude pone el número de la secretaria de una sucursal');
 
+// Las frases de los anuncios, desde Claude.
+{
+  const r = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'frases_anuncio', frases: [{ texto: 'Escríbenos RESERVA', red: 'Facebook Ads' }, { texto: 'Vengo de TikTok', red: 'TikTok Ads' }] }], aplicar: true });
+  assert.equal(r.datos.aplicado, true, JSON.stringify(r.datos));
+  assert.deepEqual((await uno(`select frases from siguelo_anuncio_ajustes where empresa_id = $1`, [empresa])).frases.map((f: any) => f.red), ['Facebook Ads', 'TikTok Ads']);
+  assert.match((await herramienta('ver_configuracion')).texto, /FRASES DE LOS ANUNCIOS[^\n]*"Vengo de TikTok" \(TikTok Ads\)[^\n]*comunes \(siempre\): "Quiero más información"/);
+}
+paso('Claude guarda las frases de los anuncios');
+
 // ---------- 7. Clientes y chats ----------
 {
   const claveGerente = await clave(GERENTE);
