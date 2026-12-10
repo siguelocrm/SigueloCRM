@@ -478,6 +478,12 @@ npm test
   La IA espera 20 s (antes 45 s) a que el cliente termine de escribir. Reglas del prompt: ante horarios u opciones en
   general, primero pregunta qué le interesa; cada opción en su línea.
 
+- **Pagado a otra cuenta → para revisar** (sin SQL): en `pagos/comprobante.ts` el control `destinatario` ya no es grave.
+  Antes, un comprobante pagado a otra cuenta se rechazaba solo ("el pago no fue hecho a nuestra cuenta") y eso rechazó
+  pagos reales hechos a la cuenta de otra sucursal (había un solo curso del club con la cuenta de Quillacollo para todas)
+  y recibos de pagos en la sucursal. Ahora queda "revisar" con el detalle "Pagado a: …" y al cliente se le dice que se está
+  revisando. Lo correcto a largo plazo: un curso por sucursal con su cuenta y su QR.
+
 ### Pendientes conocidos e ideas
 - La IA no ve las fotos del cliente (salvo comprobantes en Pagos).
 - El selector de etapa dentro del chat (curso: `HiloMensajes`/`PanelContacto`) lista etapas de todos los embudos.

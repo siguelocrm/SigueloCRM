@@ -272,5 +272,21 @@ paso('si la IA falla se reintenta, y a la tercera queda para revisar');
 }
 paso('otro comprobante del mismo cliente sin que contestes usa el mismo código (no se juntan avisos repetidos)');
 
+// ---------- 4b. Pagado a otra cuenta (otra sucursal): no se rechaza, queda para revisar ----------
+{
+  const eva = await chat('59170000013', 'Eva');
+  await foto(eva.conv, 'eva.jpg');
+  avanzar(5_000);
+  comprobante = buenComprobante({ transaccion: 'TX-0013', destinatario: 'MAMANI QUISPE ROSA', cuenta_destino: '****9999' });
+  await revisarPagos(await config());
+  p = await pagoDe(eva.contacto);
+  assert.equal(p.estado, 'revisar', 'no se rechaza');
+  assert.match(p.motivo, /Pagado a: MAMANI QUISPE ROSA/);
+  await salida();
+  assert.match(a('59170000013').at(-1)!.texto, /Lo estamos revisando/);
+  assert.doesNotMatch(a('59170000013').map((m) => m.texto).join('\n'), /no fue hecho a nuestra cuenta/);
+  paso('si pagó a otra cuenta (por ejemplo, la de otra sucursal) no se rechaza: queda para que lo revises');
+}
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log('  →', e.jid, JSON.stringify(e.texto), e.imagen ?? '');

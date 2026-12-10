@@ -120,7 +120,9 @@ export function controlar(
         codigo: 'destinatario',
         nombre: 'Destinatario',
         ok: porNombre || porCuenta,
-        grave: !ilegible,
+        // Otra cuenta no se rechaza sola: puede ser la cuenta de otra sucursal (o el recibo de un pago en
+        // la sucursal). Queda para que lo revises, y al cliente se le dice que se está revisando.
+        grave: false,
         detalle: ilegible ? 'No se pudo leer a quién se pagó' : `Pagado a: ${[l.destinatario, l.cuenta_destino].filter(Boolean).join(' · ')}`,
         paraCliente: 'el pago no fue hecho a nuestra cuenta',
       });
