@@ -2506,3 +2506,6 @@ alter table siguelo_negocios add column if not exists secretarias jsonb not null
 update siguelo_negocios
 set secretarias = jsonb_build_array(jsonb_build_object('nombre', coalesce(secretaria_nombre, ''), 'telefono', secretaria_telefono))
 where secretaria_telefono is not null and secretarias = '[]'::jsonb;
+
+-- Que Supabase vea las columnas nuevas enseguida.
+notify pgrst, 'reload schema';
