@@ -243,11 +243,16 @@ paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA
   assert.ok(n1, 'el negocio aparece en la configuración');
   const sec = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ficha', negocio: n1, secretaria_telefono: '71112222', secretaria_nombre: 'Ana' }], aplicar: true });
   assert.equal(sec.datos.aplicado, true, JSON.stringify(sec.datos));
-  const fila = await uno(`select secretaria_telefono, secretaria_nombre from siguelo_negocios where nombre = 'Club Quillacollo'`);
-  assert.deepEqual([fila.secretaria_telefono, fila.secretaria_nombre], ['59171112222', 'Ana']);
-  assert.match((await herramienta('ver_configuracion')).texto, /secretaria \(la IA da su número[^)]*\): Ana, 59171112222/);
+  const fila = await uno(`select secretaria_telefono, secretaria_nombre, secretarias from siguelo_negocios where nombre = 'Club Quillacollo'`);
+  assert.deepEqual([fila.secretaria_telefono, fila.secretaria_nombre, fila.secretarias], ['59171112222', 'Ana', [{ nombre: 'Ana', telefono: '59171112222' }]]);
+  assert.match((await herramienta('ver_configuracion')).texto, /secretarias \(la IA da su número[^)]*\): Ana al 71112222/);
+  // Una por turno.
+  const dos = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ficha', negocio: n1, secretarias: [{ nombre: 'Grecia (turno mañana)', telefono: '60605088' }, { nombre: 'Nilda (turno tarde)', telefono: '75924514' }] }], aplicar: true });
+  assert.equal(dos.datos.aplicado, true, JSON.stringify(dos.datos));
+  assert.match((await herramienta('ver_configuracion')).texto, /Grecia \(turno mañana\) al 60605088 o Nilda \(turno tarde\) al 75924514/);
   const corto = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ficha', negocio: n1, secretaria_telefono: '123' }] });
   assert.match(corto.datos.problemas[0], /al menos 7 dígitos/);
+  assert.equal((await uno(`select secretaria_nombre from siguelo_negocios where nombre = 'Club Quillacollo'`)).secretaria_nombre, 'Grecia (turno mañana)', 'la primera también queda en las columnas de antes');
 }
 paso('Claude pone el número de la secretaria de una sucursal');
 

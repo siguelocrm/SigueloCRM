@@ -179,6 +179,8 @@ export type NegocioRow = {
   // (para que llame o coordine directo y no se quede esperando). Vacío = no se da ningún número.
   secretaria_telefono?: string | null;
   secretaria_nombre?: string | null;
+  // Varias secretarias (turno mañana y tarde). Si está vacía se usan las dos de arriba (sección 56).
+  secretarias?: { nombre: string; telefono: string }[];
   // Reuniones virtuales que agenda la IA.
   reuniones?: ConfigReuniones | null;
   creado_en: string;
@@ -460,6 +462,7 @@ export type ContactoSigueloRow = {
   etapa_actualizada_en: string | null;
   motivo_perdida_id: string | null;
   probabilidad_cierre: number | null;
+  origen?: string | null;
 };
 
 type Tabla<Row extends Record<string, unknown>> = {
@@ -623,6 +626,8 @@ export type SigueloDatabase = {
       siguelo_embudos: Tabla<{ id: string; empresa_id: string; nombre: string; creado_en: string }>;
       siguelo_masivos: Tabla<MasivoRow>;
       siguelo_masivo_envios: Tabla<MasivoEnvioRow>;
+      siguelo_anuncio_chats: Tabla<{ id: string; empresa_id: string; linea_id: string | null; conversacion_id: string | null; contacto_id: string | null; telefono: string; red: string; como: 'anuncio' | 'frase'; anuncio: string | null; anuncio_id: string | null; texto: string | null; creado_en: string }>;
+      siguelo_anuncio_ajustes: Tabla<{ empresa_id: string; frases: unknown; actualizado_en: string }>;
       siguelo_nivel_interes: Tabla<{ conversacion_id: string; empresa_id: string; contacto_telefono: string; nivel: string; hasta: string; actualizado_en: string }>;
       etiquetas_whatsapp: Tabla<{ id: string; linea_id: string; whatsapp_id: string; nombre: string; color: number | null; eliminada: boolean }>;
       contacto_etiquetas: Tabla<{ contacto_id: string; etiqueta_id: string; creado_en: string }>;

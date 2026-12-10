@@ -30,6 +30,8 @@ export interface Negocio {
   // La secretaria de la sucursal: la IA da su número al cliente que pide algo muy puntual.
   secretaria_telefono?: string | null;
   secretaria_nombre?: string | null;
+  // Varias (turno mañana y tarde): si está vacía se usan las dos de arriba.
+  secretarias?: { nombre: string; telefono: string }[];
   // Reuniones virtuales que agenda la IA.
   reuniones?: ConfigReuniones | null;
 }

@@ -4,6 +4,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { NAVY, TEAL, BORDE, SOMBRA_CARD, TEXTO_PRIMARIO, TEXTO_SECUNDARIO, TEXTO_TERCIARIO, colorAvatar } from '../../lib/tema';
 import { EncabezadoPagina } from '../../components/ui';
 import type { Contacto, EtapaVenta } from '../../lib/tipos';
+import ReporteAnuncios from './ReporteAnuncios';
 
 interface ConversacionResumen {
   id: string;
@@ -16,7 +17,7 @@ interface UsuarioResumen {
   nombre: string;
 }
 
-type Tab = 'origen' | 'vendedor';
+type Tab = 'origen' | 'anuncios' | 'vendedor';
 
 export default function Reportes() {
   const { usuario } = useAuth();
@@ -66,14 +67,14 @@ export default function Reportes() {
         <EncabezadoPagina titulo="Reportes" subtitulo={`${totalLeads} leads · ${totalVentas} ventas${totalCobrado > 0 ? ` · Bs. ${totalCobrado.toLocaleString('es-BO')}` : ''}`} />
 
         <div className="flex items-center gap-2">
-          {(['origen', 'vendedor'] as Tab[]).map((t) => (
+          {(['origen', 'anuncios', 'vendedor'] as Tab[]).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
               className="text-[12.5px] font-semibold rounded-lg px-3 py-1.5 capitalize"
               style={tab === t ? { backgroundColor: NAVY, color: 'white' } : { backgroundColor: 'var(--surface)', color: TEXTO_SECUNDARIO, border: `1px solid ${BORDE}` }}
             >
-              {t === 'origen' ? 'Por origen' : 'Por vendedor'}
+              {t === 'origen' ? 'Por origen' : t === 'anuncios' ? 'Anuncios' : 'Por vendedor'}
             </button>
           ))}
         </div>
@@ -98,6 +99,8 @@ export default function Reportes() {
             </div>
           </div>
         )}
+
+        {tab === 'anuncios' && <ReporteAnuncios />}
 
         {tab === 'vendedor' && (
           <div className="rounded-2xl overflow-hidden" style={{ backgroundColor: 'var(--surface)', border: `1px solid ${BORDE}`, boxShadow: SOMBRA_CARD }}>

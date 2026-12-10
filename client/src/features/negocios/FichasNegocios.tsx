@@ -14,8 +14,7 @@ type Borrador = {
   direccion: string;
   ubicacion: string;
   avisos_telefono: string;
-  secretaria_telefono: string;
-  secretaria_nombre: string;
+  secretarias: { nombre: string; telefono: string }[];
   horario: string;
   zonas: string;
   info_ia: string;
@@ -33,8 +32,11 @@ const aBorrador = (n: Negocio | null, lineas: string[]): Borrador => ({
   direccion: n?.direccion ?? '',
   ubicacion: n?.ubicacion ?? '',
   avisos_telefono: n?.avisos_telefono ?? '',
-  secretaria_telefono: n?.secretaria_telefono ?? '',
-  secretaria_nombre: n?.secretaria_nombre ?? '',
+  secretarias: n?.secretarias?.length
+    ? n.secretarias.map((x) => ({ nombre: x.nombre ?? '', telefono: x.telefono ?? '' }))
+    : n?.secretaria_telefono
+      ? [{ nombre: n.secretaria_nombre ?? '', telefono: n.secretaria_telefono }]
+      : [],
   horario: n?.horario ?? '',
   zonas: n?.zonas ?? '',
   info_ia: n?.info_ia ?? '',
@@ -105,6 +107,11 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
     if (grupos.some((g) => !g.nombre.trim() || !/^https?:\/\//i.test(g.link.trim()))) {
       return toast('Cada grupo necesita un nombre y su link de invitación (https://chat.whatsapp.com/…).', 'error');
     }
+    // Con 8 dígitos (celular de Bolivia) se guarda con 591.
+    const secretarias = borrador.secretarias
+      .map((x) => ({ nombre: x.nombre.trim(), telefono: x.telefono.replace(/\D/g, '').replace(/^(?=[67]\d{7}$)/, '591') }))
+      .filter((x) => x.telefono || x.nombre);
+    if (secretarias.some((x) => x.telefono.length < 7)) return toast('Cada secretaria necesita su número (al menos 7 dígitos).', 'error');
     setGuardando(true);
     const fila = {
       nombre: borrador.nombre.trim(),
@@ -116,12 +123,9 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
       ...(borrador.avisos_telefono.trim() || (n && 'avisos_telefono' in n)
         ? { avisos_telefono: borrador.avisos_telefono.replace(/\D/g, '').replace(/^(?=[67]\d{7}$)/, '591') || null }
         : {}),
-      // Sin la sección 56 del SQL las columnas no existen: solo se mandan si se usan.
-      ...(borrador.secretaria_telefono.trim() || borrador.secretaria_nombre.trim() || (n && 'secretaria_telefono' in n)
-        ? {
-            secretaria_telefono: borrador.secretaria_telefono.replace(/\D/g, '').replace(/^(?=[67]\d{7}$)/, '591') || null,
-            secretaria_nombre: borrador.secretaria_nombre.trim() || null,
-          }
+      // Sin la sección 57 del SQL la columna no existe: solo se manda si se usa.
+      ...(secretarias.length || (n && 'secretarias' in n)
+        ? { secretarias, secretaria_telefono: secretarias[0]?.telefono ?? null, secretaria_nombre: secretarias[0]?.nombre || null }
         : {}),
       horario: borrador.horario.trim() || null,
       zonas: borrador.zonas.trim() || null,
@@ -203,12 +207,26 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
           <input value={borrador.avisos_telefono} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, avisos_telefono: e.target.value })} inputMode="tel" placeholder="Ej. 70000000" className={`${claseCampo} font-normal`} style={estiloCampo} />
         </Campo>
         <Campo
-          etiqueta="Secretaria de la sucursal (opcional)"
-          ayuda="Cuando un cliente pide algo muy puntual (un caso especial, coordinar una fecha, hablar con alguien) o la IA tiene que consultarte, le pasa este número para que llame o escriba y lo coordine directo, sin quedarse esperando. Vacío = no da ningún número."
+          etiqueta="Secretarias de la sucursal (opcional)"
+          ayuda="Cuando un cliente pide algo muy puntual (un caso especial, coordinar una fecha, hablar con alguien) o la IA tiene que consultarte, le pasa este número para que llame o escriba y lo coordine directo, sin quedarse esperando. Si hay una por turno, pon las dos con su turno en el nombre. Sin ninguna = no da ningún número."
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input value={borrador.secretaria_telefono} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretaria_telefono: e.target.value })} inputMode="tel" placeholder="Su número. Ej. 70000000" className={`${claseCampo} font-normal`} style={estiloCampo} />
-            <input value={borrador.secretaria_nombre} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretaria_nombre: e.target.value })} placeholder="Su nombre (opcional). Ej. Ana" className={`${claseCampo} font-normal`} style={estiloCampo} />
+          <div className="flex flex-col gap-2">
+            {borrador.secretarias.map((x, i) => (
+              <div key={i} className="flex gap-2 items-center">
+                <input value={x.telefono} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretarias: borrador.secretarias.map((y, j) => (j === i ? { ...y, telefono: e.target.value } : y)) })} inputMode="tel" placeholder="Su número. Ej. 70000000" className={`${claseCampo} font-normal flex-1 min-w-0`} style={estiloCampo} />
+                <input value={x.nombre} disabled={!puedeEditar} onChange={(e) => setBorrador({ ...borrador, secretarias: borrador.secretarias.map((y, j) => (j === i ? { ...y, nombre: e.target.value } : y)) })} placeholder="Nombre y turno. Ej. Ana (turno mañana)" className={`${claseCampo} font-normal flex-1 min-w-0`} style={estiloCampo} />
+                {puedeEditar && (
+                  <button type="button" aria-label="Quitar" onClick={() => setBorrador({ ...borrador, secretarias: borrador.secretarias.filter((_, j) => j !== i) })} className="p-1.5 rounded-md shrink-0" style={{ color: TEXTO_TERCIARIO }}>
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            ))}
+            {puedeEditar && borrador.secretarias.length < 4 && (
+              <button type="button" onClick={() => setBorrador({ ...borrador, secretarias: [...borrador.secretarias, { nombre: '', telefono: '' }] })} className="self-start inline-flex items-center gap-1 text-[12.5px] font-semibold" style={{ color: 'var(--accent)' }}>
+                <Plus size={14} /> Agregar secretaria
+              </button>
+            )}
           </div>
         </Campo>
         <Campo etiqueta="Zonas que atiende" ayuda="Barrios o ciudades cercanos. La IA los usa para sugerir la sucursal más cercana.">

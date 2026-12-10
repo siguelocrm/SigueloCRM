@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import { configDeEmpresa } from '../ia/config.js';
 import { fechaDe } from '../horario.js';
+import { reporteAnuncios } from '../anuncios.js';
 import { lineaDe, lineasQueVe, NUMERO, texto, type Herramienta } from './comun.js';
 
 // Números del negocio para Claude: chats nuevos, mensajes que salieron (seguimiento, IA, masivos), ventas y pagos.
@@ -20,7 +21,7 @@ export const HERRAMIENTAS_REPORTES: Herramienta[] = [
     name: 'ver_reporte',
     title: 'Ver cómo va el negocio',
     description:
-      'Un resumen de un período (por defecto, los últimos 7 días): por cada número, chats nuevos, mensajes de seguimiento, respuestas de la IA y mensajes de masivos que salieron; y en general: contactos nuevos, ventas ganadas y perdidas (con monto), pagos por QR por curso y consultas a la IA. Para ver cuántos hay en cada etapa, usa ver_configuracion.',
+      'Un resumen de un período (por defecto, los últimos 7 días): por cada número, chats nuevos, cuántos llegaron por anuncios (Facebook, Instagram, TikTok), mensajes de seguimiento, respuestas de la IA y mensajes de masivos que salieron; y en general: contactos nuevos, ventas ganadas y perdidas (con monto), pagos por QR por curso y consultas a la IA; y los anuncios que más chats trajeron. Para ver cuántos hay en cada etapa, usa ver_configuracion.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -82,9 +83,15 @@ export const HERRAMIENTAS_REPORTES: Herramienta[] = [
           return { curso: k.nombre, confirmados: ok.length, monto: `${k.moneda} ${ok.reduce((s, p) => s + Number(p.monto || 0), 0)}`, para_revisar: de.filter((p) => p.estado === 'revisar').length, rechazados: de.filter((p) => p.estado === 'rechazado').length };
         })
         .filter((x) => x.confirmados + x.para_revisar + x.rechazados > 0);
+      // Sin la sección 57 del SQL no hay datos de anuncios.
+      const anuncios = await reporteAnuncios(empresa, lineas, d, h).catch(() => null);
       return {
         periodo: `${fd} a ${fh}`,
-        por_numero: porNumero,
+        por_numero: porNumero.map((x, i) => {
+          const a = anuncios?.numeros[i];
+          return a ? { ...x, de_anuncios: a.de_anuncios, anuncios_por_red: a.por_red, de_anuncios_que_compraron: a.ganados } : x;
+        }),
+        ...(anuncios ? { de_anuncios: { total: anuncios.total, por_red: anuncios.por_red, anuncios_con_mas_chats: anuncios.anuncios.slice(0, 10) } } : {}),
         ...(solo
           ? {}
           : {

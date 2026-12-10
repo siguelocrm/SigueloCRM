@@ -215,7 +215,6 @@ export async function procesarMensajeEntrante(msg: WAMessage, sock: WASocket, li
 
   const nombrePerfil = msg.pushName?.trim();
   if (nombrePerfil && !msg.key.fromMe) await guardarNombreDePerfil(lineaId, telefono, conversacion.id, nombrePerfil);
-  await guardarOrigenDeAnuncio(lineaId, telefono, msg);
 
   // Baileys puede entregar el mismo mensaje más de una vez (reconexiones,
   // reenvíos de la sincronización). Si ya lo guardamos con ese whatsapp_id,
@@ -249,6 +248,8 @@ export async function procesarMensajeEntrante(msg: WAMessage, sock: WASocket, li
     console.error('Error guardando mensaje:', errorMensaje.message);
   } else {
     console.log(`[${lineaId}] 📩 ${telefono} [${tipo}]: ${texto || mediaUrl}`);
+    // ¿Viene de un anuncio? (Facebook, Instagram o una de tus frases del anuncio)
+    await guardarOrigenDeAnuncio(lineaId, telefono, conversacion.id, msg, texto);
     // SígueloCRM: la IA lo lee en segundos (siguelo/index.ts).
     mensajeNuevo(lineaId);
   }

@@ -667,7 +667,7 @@ const cSec1 = await chat(L1, '59170007801', 'Mía');
 await escribe(cSec1.conv, 'Quiero coordinar una clase especial para el cumpleaños de mi hijo el sábado');
 avanzar(MIN);
 responder = (l) => {
-  assert.match(l.sistema, /Secretaria de la sucursal \(para llamar o coordinar directo\): Ana, 71112222/, 'la IA tiene el número de la secretaria en la ficha');
+  assert.match(l.sistema, /Secretaria de la sucursal \(para llamar o coordinar directo\): Ana al 71112222/, 'la IA tiene el número de la secretaria en la ficha');
   assert.match(l.sistema, /algo muy específico[\s\S]*número de la secretaria/, 'y sabe cuándo darlo');
   return { resumen: 'Clase especial de cumpleaños', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Quiere una clase especial el sábado', aviso: 'pregunta', seguir: '' };
 };
@@ -676,7 +676,7 @@ await salida();
 const deSec1 = () => enviados.filter((e) => e.jid.startsWith('59170007801')).map((e) => e.texto);
 assert.equal(
   deSec1().at(-1),
-  'Déjame consultarlo y te respondo en un momento 🙏\n\n📞 Si prefieres coordinarlo directo, puedes llamar o escribir a Ana, la secretaria de Quillacollo al 71112222.',
+  'Déjame consultarlo y te respondo en un momento 🙏\n\n📞 Si prefieres coordinarlo directo, puedes llamar o escribir a Ana, la secretaria de Quillacollo, al 71112222.',
   'con el "déjame consultarlo" va el número de la secretaria',
 );
 assert.match(enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)?.texto ?? '', /Quiere una clase especial/, 'y a ti igual te llega el aviso');
@@ -688,6 +688,23 @@ responder = () => ({ resumen: 'Caso especial', puede_responder: true, respuesta:
 await leerPendientes(await config());
 await salida();
 assert.equal(enviados.filter((e) => e.jid.startsWith('59170007802')).at(-1)?.texto, 'Claro, puedes llamar a Ana, nuestra secretaria, al 71112222 📞');
+// Dos secretarias (turno mañana y turno tarde): van las dos.
+await pg.query(`update siguelo_negocios set secretarias = $2 where id = $1`, [nQuilla, JSON.stringify([{ nombre: 'Grecia (turno mañana)', telefono: '59160605088' }, { nombre: 'Nilda (turno tarde)', telefono: '75924514' }])]);
+olvidarNegocios();
+const cSec4 = await chat(L1, '59170007804', 'Rosa');
+await escribe(cSec4.conv, 'Necesito cambiar el horario de mi hija solo por esta semana');
+avanzar(MIN);
+responder = (l) => {
+  assert.match(l.sistema, /Secretaria de la sucursal \(para llamar o coordinar directo\): Grecia \(turno mañana\) al 60605088 o Nilda \(turno tarde\) al 75924514/);
+  return { resumen: 'Cambio de horario', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'Quiere cambiar el horario esta semana', aviso: 'pregunta', seguir: '' };
+};
+await leerPendientes(await config());
+await salida();
+assert.equal(
+  enviados.filter((e) => e.jid.startsWith('59170007804')).at(-1)?.texto,
+  'Déjame consultarlo y te respondo en un momento 🙏\n\n📞 Si prefieres coordinarlo directo, puedes llamar o escribir a la secretaria de Quillacollo: Grecia (turno mañana) al 60605088 o Nilda (turno tarde) al 75924514.',
+);
+await pg.query(`update siguelo_negocios set secretarias = '[]'::jsonb where id = $1`, [nQuilla]);
 // Sin número de secretaria, el "déjame consultarlo" queda como siempre (ya se probó arriba) y la ficha no la menciona.
 await pg.query(`update siguelo_negocios set secretaria_telefono = null, secretaria_nombre = null where id = $1`, [nQuilla]);
 olvidarNegocios();

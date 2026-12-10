@@ -2455,3 +2455,54 @@ alter table siguelo_claves_claude enable row level security;
 alter table siguelo_negocios
   add column if not exists secretaria_telefono text,
   add column if not exists secretaria_nombre text;
+
+-- ---------- 57. Clientes que llegan por anuncios, y varias secretarias por sucursal ----------
+-- Cada chat que llega desde un anuncio queda anotado, con su número. Se detecta de dos formas:
+-- "anuncio": WhatsApp trae el dato del anuncio (Facebook o Instagram, "Click to WhatsApp").
+-- "frase": el primer mensaje trae una de tus frases del anuncio ("Hola, vi su anuncio…"); sirve también para TikTok.
+create table if not exists siguelo_anuncio_chats (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references empresas (id) on delete cascade,
+  linea_id uuid references lineas_whatsapp (id) on delete set null,
+  conversacion_id uuid references conversaciones (id) on delete cascade,
+  contacto_id uuid references contactos (id) on delete cascade,
+  telefono text not null,
+  red text not null,                    -- Facebook Ads, Instagram Ads, TikTok Ads
+  como text not null check (como in ('anuncio', 'frase')),
+  anuncio text,                         -- el título del anuncio (si WhatsApp lo manda)
+  anuncio_id text,
+  texto text,                           -- lo que escribió el cliente
+  creado_en timestamptz not null default now()
+);
+create index if not exists siguelo_anuncio_chats_empresa_idx on siguelo_anuncio_chats (empresa_id, creado_en);
+create index if not exists siguelo_anuncio_chats_conv_idx on siguelo_anuncio_chats (conversacion_id, creado_en);
+alter table siguelo_anuncio_chats enable row level security;
+drop policy if exists "siguelo_anuncio_chats_select" on siguelo_anuncio_chats;
+create policy "siguelo_anuncio_chats_select" on siguelo_anuncio_chats for select
+  using (empresa_id = (select empresa_id from usuario_actual()));
+
+-- Tus frases del anuncio: [{"texto": "Hola, vi su anuncio", "red": "Facebook Ads"}]. Sin políticas: solo el servidor.
+create table if not exists siguelo_anuncio_ajustes (
+  empresa_id uuid primary key references empresas (id) on delete cascade,
+  frases jsonb not null default '[]'::jsonb,
+  actualizado_en timestamptz not null default now()
+);
+alter table siguelo_anuncio_ajustes enable row level security;
+
+-- Los que ya tenían "Facebook Ads" / "Instagram Ads" en su origen cuentan desde su primer chat.
+insert into siguelo_anuncio_chats (empresa_id, linea_id, conversacion_id, contacto_id, telefono, red, como, creado_en)
+select c.empresa_id, cv.linea_id, cv.id, c.id, c.telefono, c.origen, 'anuncio', cv.creado_en
+from contactos c
+join lateral (
+  select cv.id, cv.linea_id, cv.creado_en from conversaciones cv
+  join lineas_whatsapp l on l.id = cv.linea_id and l.empresa_id = c.empresa_id
+  where cv.contacto_telefono = c.telefono order by cv.creado_en limit 1
+) cv on true
+where c.origen in ('Facebook Ads', 'Instagram Ads')
+  and not exists (select 1 from siguelo_anuncio_chats a where a.contacto_id = c.id);
+
+-- Varias secretarias por sucursal (turno mañana y turno tarde): [{"nombre": "Grecia (turno mañana)", "telefono": "59160605088"}].
+alter table siguelo_negocios add column if not exists secretarias jsonb not null default '[]'::jsonb;
+update siguelo_negocios
+set secretarias = jsonb_build_array(jsonb_build_object('nombre', coalesce(secretaria_nombre, ''), 'telefono', secretaria_telefono))
+where secretaria_telefono is not null and secretarias = '[]'::jsonb;

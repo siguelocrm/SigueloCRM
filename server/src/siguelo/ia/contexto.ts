@@ -4,19 +4,19 @@
 
 import type { MensajeChat } from './openai.js';
 import type { GrupoNegocio, IaRow, NegocioRow, TipoAviso } from '../tipos.js';
-import { recortarTexto, cortar, telefonoSecretaria } from '../textos.js';
+import { recortarTexto, cortar, textoSecretarias } from '../textos.js';
 
 export type LineaConversacion = { quien: 'cliente' | 'nosotros' | 'automatico'; texto: string; cuando: string };
 export type EtapaCorta = { id: string; nombre: string; tipo: 'normal' | 'ganada' | 'perdida' };
 // cuando: lo que escribiste en "Cuándo la usa la IA" (Negocios → Respuestas rápidas / Bot).
 export type RespuestaCorta = { id: string; titulo: string; tipo: string; contenido: string; cuando?: string };
 export type BotCorto = { id: string; nombre: string; cuando: string };
-export type OtroNegocio = { id: string; nombre: string; sucursal: string | null; direccion: string | null; horario: string | null; zonas: string | null; ubicacion?: string | null; secretaria_telefono?: string | null; secretaria_nombre?: string | null };
+export type OtroNegocio = { id: string; nombre: string; sucursal: string | null; direccion: string | null; horario: string | null; zonas: string | null; ubicacion?: string | null; secretaria_telefono?: string | null; secretaria_nombre?: string | null; secretarias?: { nombre: string; telefono: string }[] };
 
 export type DatosContexto = {
   ia: Pick<IaRow, 'estilo' | 'firma' | 'instrucciones' | 'ejemplos' | 'acciones'>;
   ahora: string;
-  negocio: Pick<NegocioRow, 'nombre' | 'sucursal' | 'direccion' | 'horario' | 'zonas' | 'info_ia' | 'ubicacion' | 'secretaria_telefono' | 'secretaria_nombre'>;
+  negocio: Pick<NegocioRow, 'nombre' | 'sucursal' | 'direccion' | 'horario' | 'zonas' | 'info_ia' | 'ubicacion' | 'secretaria_telefono' | 'secretaria_nombre' | 'secretarias'>;
   etapas: EtapaCorta[];
   etapaActual: string | null;
   nombreCliente: string;
@@ -125,7 +125,7 @@ export function armarMensajes(d: DatosContexto, conRespuesta: boolean): { mensaj
     n.direccion && `Dirección: ${n.direccion}`,
     n.horario && `Horario de atención: ${n.horario}`,
     n.zonas && `Zonas que atiende: ${n.zonas}`,
-    telefonoSecretaria(n) && `Secretaria de la sucursal (para llamar o coordinar directo): ${n.secretaria_nombre?.trim() ? `${n.secretaria_nombre.trim()}, ` : ''}${telefonoSecretaria(n)}`,
+    textoSecretarias(n) && `Secretaria de la sucursal (para llamar o coordinar directo): ${textoSecretarias(n)}`,
     `\n${n.info_ia?.trim() || '(el dueño todavía no escribió la información del negocio)'}`,
   ]
     .filter(Boolean)
@@ -138,7 +138,7 @@ export function armarMensajes(d: DatosContexto, conRespuesta: boolean): { mensaj
     .join('\n');
   const otros = d.otrosNegocios
     .filter((x) => idDe(ids.negocios, x.id))
-    .map((x) => `- ${idDe(ids.negocios, x.id)}: ${x.nombre}${x.sucursal ? ` (sucursal ${x.sucursal})` : ''}${x.direccion ? `, ${x.direccion}` : ''}${x.horario ? `, horario: ${x.horario}` : ''}${x.zonas ? `, atiende: ${x.zonas}` : ''}${telefonoSecretaria(x) ? `, secretaria: ${telefonoSecretaria(x)}` : ''}`)
+    .map((x) => `- ${idDe(ids.negocios, x.id)}: ${x.nombre}${x.sucursal ? ` (sucursal ${x.sucursal})` : ''}${x.direccion ? `, ${x.direccion}` : ''}${x.horario ? `, horario: ${x.horario}` : ''}${x.zonas ? `, atiende: ${x.zonas}` : ''}${textoSecretarias(x) ? `, secretaria: ${textoSecretarias(x)}` : ''}`)
     .join('\n');
   const grupos = d.grupos
     .filter((x) => idDe(ids.grupos, x.id))
@@ -243,8 +243,8 @@ RESPUESTA AL CLIENTE ("puede_responder" y "respuesta"):
 - Si el cliente hace una pregunta, siempre contéstala o, si no tienes el dato, marca "necesita_al_dueno": true. Nunca la dejes sin nada.
 - Cuando marques "necesita_al_dueno": true, en "seguir" escribe UNA pregunta corta para que la conversación siga mientras el dueño responde: ofrécele algo que SÍ está en la ficha y que tenga que ver con lo que conversan (por ejemplo, pasarle los horarios, los precios o confirmar para quién es). Empieza con "Mientras tanto,". No prometas nada sobre lo que no sabes. Si no hay nada útil que ofrecer, "seguir": "".
 ${
-          telefonoSecretaria(n)
-            ? `- Si el cliente pide algo muy específico o particular (coordinar un caso especial, un horario o una fecha puntual, un trámite, un reclamo, hablar o llamar a una persona), además de responder lo que puedas, dale el número de la secretaria de la sucursal (está en la ficha) para que llame o escriba y lo coordine directo. Si no tienes el dato, igual marca "necesita_al_dueno": true. No se lo des a quien solo pregunta algo que la ficha responde.
+          textoSecretarias(n)
+            ? `- Si el cliente pide algo muy específico o particular (coordinar un caso especial, un horario o una fecha puntual, un trámite, un reclamo, hablar o llamar a una persona), además de responder lo que puedas, dale el número de la secretaria de la sucursal (está en la ficha; si hay una por turno, dale las dos con su turno) para que llame o escriba y lo coordine directo. Si no tienes el dato, igual marca "necesita_al_dueno": true. No se lo des a quien solo pregunta algo que la ficha responde.
 `
             : ''
         }- Si pregunta dónde queda o cómo llegar: dale la dirección de la ficha (y manda la ubicación en el mapa si está en la lista de ubicaciones). Si la ficha no tiene la dirección, "necesita_al_dueno": true.

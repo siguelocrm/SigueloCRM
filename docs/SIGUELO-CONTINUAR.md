@@ -313,6 +313,16 @@ npm test
   un "ya lo inscribí, gracias" la dejaba diciendo "sigo consultándolo". Los avisos de pago de un mismo chat sin contestar
   (24 h) usan el mismo código (se suma "Además: …") y el "⏳ no mandó sus datos" no se repite. `ver_pendientes` de Claude
   separa preguntas y avisos.
+- **Clientes que llegan por anuncios** (`siguelo/anuncios.ts`, `anunciosRutas.ts`, Reportes → Anuncios, sección 57,
+  tablas `siguelo_anuncio_chats` y `siguelo_anuncio_ajustes`): cada mensaje de un cliente pasa por `revisarAnuncio`
+  (desde `whatsapp/origen-anuncio.ts`, después de guardarse). Se reconoce por el dato del anuncio de Meta
+  (`contextInfo.externalAdReply` o `conversionSource`, en cualquier tipo de mensaje y dentro de temporales, con
+  `normalizeMessageContent`; Instagram por `sourceApp`/enlace) o por una de las "frases del anuncio" (sin mayúsculas,
+  tildes ni signos; sirve para TikTok). Se anota una vez por día por chat, con su número, y el contacto lleva la red en
+  `origen` si no tenía. Al guardar frases se revisan los chats de los últimos 90 días (`revisarChatsAnteriores`). El
+  reporte (`reporteAnuncios`) cuenta por número (de cuántos chats nuevos), por red, por anuncio y cuántos compraron
+  (oportunidad ganada); también sale en `ver_reporte` de Claude. Las secretarias ahora son una lista (`secretarias`, una por
+  turno); las columnas de la sección 56 quedan con la primera.
 - **Secretaria de cada sucursal** (Negocios, `secretaria_telefono` y `secretaria_nombre`, sección 56): si el negocio
   la tiene, va en la ficha que lee la IA (con la regla de darla cuando el cliente pide algo muy puntual: un caso especial,
   coordinar una fecha, hablar o llamar a alguien) y en la lista de otras sucursales. Además, el "déjame consultarlo" y el

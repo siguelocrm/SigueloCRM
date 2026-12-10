@@ -112,22 +112,40 @@ export function limpiarTextos<T>(x: T): T {
   return x;
 }
 
-// El número de la secretaria como lo lee el cliente: 70000000 (sin 591 si es de Bolivia), o vacío.
-export function telefonoSecretaria(n: Pick<NegocioRow, 'secretaria_telefono'> | null | undefined): string {
-  const t = String(n?.secretaria_telefono || '').replace(/\D/g, '');
+// Un número como lo lee el cliente: 70000000 (sin 591 si es de Bolivia), o vacío.
+export function telefonoParaCliente(crudo: string | null | undefined): string {
+  const t = String(crudo || '').replace(/\D/g, '');
   if (t.length < 7) return '';
   // De Bolivia (con o sin 591, celular o fijo) va como se marca allá; de otro país, con +.
   return /^591\d{7,8}$/.test(t) ? t.slice(3) : t.length <= 8 ? t : `+${t}`;
 }
 
+export type Secretaria = { nombre: string; telefono: string };
+type ConSecretarias = Pick<NegocioRow, 'secretaria_telefono' | 'secretaria_nombre' | 'secretarias'>;
+
+// Las secretarias de una sucursal (la lista, o la de antes de la sección 57), con el número como lo lee el cliente.
+export function secretariasDe(n: Partial<ConSecretarias> | null | undefined): Secretaria[] {
+  const lista = Array.isArray(n?.secretarias) && n!.secretarias!.length ? n!.secretarias! : n?.secretaria_telefono ? [{ nombre: n.secretaria_nombre ?? '', telefono: n.secretaria_telefono }] : [];
+  return lista
+    .map((x) => ({ nombre: String(x?.nombre ?? '').trim(), telefono: telefonoParaCliente(x?.telefono) }))
+    .filter((x) => x.telefono)
+    .slice(0, 4);
+}
+
+// "Grecia (turno mañana) al 60605088 o Nilda (turno tarde) al 75924514"
+export function textoSecretarias(n: Partial<ConSecretarias> | null | undefined): string {
+  const lista = secretariasDe(n);
+  const una = (x: Secretaria) => (x.nombre ? `${x.nombre} al ${x.telefono}` : `al ${x.telefono}`);
+  if (lista.length <= 1) return lista.map(una).join('');
+  return `${lista.slice(0, -1).map(una).join(', ')} o ${una(lista.at(-1)!)}`;
+}
+
 // La línea que se agrega al "déjame consultarlo": así el cliente puede llamar o coordinar directo con
-// la secretaria de la sucursal y no queda esperando. Vacío si el negocio no tiene su número.
-export function lineaSecretaria(n: Pick<NegocioRow, 'nombre' | 'sucursal' | 'secretaria_telefono' | 'secretaria_nombre'> | null | undefined, trato?: string): string {
-  const tel = telefonoSecretaria(n);
-  if (!tel || !n) return '';
-  const quien = n.secretaria_nombre?.trim() ? `${n.secretaria_nombre.trim()}, la secretaria` : 'la secretaria';
+// la secretaria de la sucursal y no queda esperando. Vacío si el negocio no tiene secretaria.
+export function lineaSecretaria(n: (Partial<ConSecretarias> & Pick<NegocioRow, 'nombre' | 'sucursal'>) | null | undefined, trato?: string): string {
+  const lista = secretariasDe(n);
+  if (!lista.length || !n) return '';
   const donde = n.sucursal?.trim() || n.nombre;
-  return trato === 'usted'
-    ? `📞 Si prefiere coordinarlo directo, puede llamar o escribir a ${quien} de ${donde} al ${tel}.`
-    : `📞 Si prefieres coordinarlo directo, puedes llamar o escribir a ${quien} de ${donde} al ${tel}.`;
+  const quien = lista.length > 1 ? `a la secretaria de ${donde}: ${textoSecretarias(n)}` : lista[0].nombre ? `a ${lista[0].nombre}, la secretaria de ${donde}, al ${lista[0].telefono}` : `a la secretaria de ${donde} ${textoSecretarias(n)}`;
+  return trato === 'usted' ? `📞 Si prefiere coordinarlo directo, puede llamar o escribir ${quien}.` : `📞 Si prefieres coordinarlo directo, puedes llamar o escribir ${quien}.`;
 }
