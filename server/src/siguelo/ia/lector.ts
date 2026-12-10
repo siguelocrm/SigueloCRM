@@ -7,7 +7,8 @@ import { etapasDelEmbudo, negocioDeLinea, otrosNegocios, lineaDeNegocio, reglasD
 import { llamar } from './config.js';
 import { cursosConQR, pagoEnCurso } from '../pagos/inscripcion.js';
 import { formatoMonto } from '../pagos/comprobante.js';
-import { datosClubParaIA } from '../club/club.js';
+import { configClub, datosClubParaIA } from '../club/club.js';
+import { familiaParaIA } from '../club/consultas.js';
 import { datosAulaParaIA } from '../aula/aula.js';
 import { aprendidoDe, textoAprendido } from '../redes/redes.js';
 import { AQUI, armarMensajes, validarResultado, type DatosContexto, type LineaConversacion, type ResultadoIA } from './contexto.js';
@@ -595,7 +596,7 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
   }));
   const ultimaPersona = ms([...lista].reverse().find((m) => m.remitente === 'agente' && m.agente_id)?.creado_en);
 
-  const [etapas, respuestas, otros, cursos, bots, club, aprendido, aula] = await Promise.all([
+  const [etapas, respuestas, otros, cursos, bots, club, aprendido, aula, familia] = await Promise.all([
     etapasDelEmbudo(empresaId, negocio.embudo_id),
     respuestasDisponibles(empresaId, negocio.id, enviadas),
     otrosNegocios(empresaId, negocio.id),
@@ -604,6 +605,7 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     datosClubParaIA(empresaId, negocio.club_sucursal_id, fechaDe(Date.now(), c.zona)),
     aprendidoDe(empresaId, negocio.id),
     datosAulaParaIA(empresaId, negocio.id),
+    negocio.club_sucursal_id ? configClub(empresaId).then((cfg) => familiaParaIA(cfg, fila.telefono)) : Promise.resolve(''),
   ]);
   const nombre = contacto?.nombre?.trim() || fila.telefono.split('@')[0];
   const { data: consultando } = await db
@@ -635,6 +637,7 @@ async function leer(c: Config, fila: PorLeerRow, forzado = false, atrasado = fal
     cursos: await conPlanes(cursos),
     bots,
     club,
+    familia,
     aula,
     aprendido: textoAprendido(aprendido),
     reuniones: cfgReuniones

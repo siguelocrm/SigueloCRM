@@ -8,12 +8,14 @@ import { aplicarNombre, normalizarTexto, recortarTexto } from '../textos.js';
 import { llamar } from '../ia/config.js';
 import type { MensajeChat, ParteChat } from '../ia/openai.js';
 import { PROMPT_COMPROBANTE, controlar, elegirCurso, formatoMonto, transaccionNormal, validarLectura } from './comprobante.js';
-import { configClub, gruposClub, lleno, rpcVendedor, subirFoto, tarifasClub, textoHorario, vendedorYo } from '../club/club.js';
+import { configClub, gruposClub, lleno, rpcVendedor, subirFoto, tarifasClub, textoHorario, vendedorYo, type ConfigClub } from '../club/club.js';
+import { celularDeChat, comprobantesPorCelular, verificarRecibo, type ReciboClub } from '../club/consultas.js';
+import { generarPdf, mensajeWhatsapp } from '../club/comprobantePdf.js';
 import { armarReserva, faltanClub, mezclarDatosClub } from './reserva.js';
 import { configAula, gruposAula, inscribirEnAula, planesAula, textoPlan, type PlanAula } from '../aula/aula.js';
 import { DOMINIO_USUARIOS, ventaPorPago } from '../agencia/agencia.js';
 import { crearPregunta } from '../ia/dueno.js';
-import type { CursoRow, DatosClub, EstadoPago, IaRow, PagoPorLeerRow, PagoRow, TextosCurso } from '../tipos.js';
+import type { CursoRow, DatosClub, EstadoPago, IaRow, LecturaComprobante, PagoPorLeerRow, PagoRow, TextosCurso } from '../tipos.js';
 
 // Inscripción con pago (Fase 5). Cada foto o PDF que manda un cliente a un
 // número con cursos se lee con la IA: si es un comprobante y pasa los
@@ -152,7 +154,8 @@ const quien = (nombre: string | null | undefined, telefono: string) => {
 };
 
 // Lo que se le manda al cliente sale por la bandeja de la IA, en orden y ya aprobado.
-async function mandar(x: Vuelta, pago: PagoRow, mensajes: { tipo: string; texto: string }[]): Promise<void> {
+type MensajePago = { tipo: string; texto: string; pdf?: string };
+async function mandar(x: Vuelta, pago: PagoRow, mensajes: MensajePago[]): Promise<void> {
   const filas = mensajes.filter((m) => m.texto.trim());
   if (!filas.length || !pago.linea_id) return;
   const lote = randomUUID();
@@ -166,6 +169,9 @@ async function mandar(x: Vuelta, pago: PagoRow, mensajes: { tipo: string; texto:
       origen: 'pago' as const,
       referencia: m.tipo,
       contenido: m.texto,
+      tipo: m.pdf ? ('pdf' as const) : ('texto' as const),
+      media_url: m.pdf ?? null,
+      mimetype: m.pdf ? 'application/pdf' : null,
       estado: 'pendiente' as const,
       aprobado: true,
       lote,
@@ -417,6 +423,10 @@ async function leerComprobante(x: Vuelta, pago: PagoRow): Promise<boolean> {
     return false;
   }
   const l = validarLectura(r.json);
+  if (l.es_recibo_club) {
+    await reciboDelClub(x, pago, l, candidatos);
+    return true;
+  }
   if (!l.es_comprobante) {
     await actualizar(pago, { estado: 'no_es', lectura: l, motivo: 'No es un comprobante de pago' });
     return true;
@@ -545,6 +555,11 @@ async function hacerAccion(x: Vuelta, pago: PagoRow): Promise<void> {
   pago.accion = null;
   const curso = x.cursos.find((k) => k.id === pago.curso_id) ?? null;
   if (accion === 'confirmar') {
+    // Un recibo de papel del club que quedó para revisar: ya pagó en la sucursal, no se hace otra reserva.
+    if (pago.lectura?.es_recibo_club && pago.estado === 'revisar') {
+      const numero = numeroRecibo(pago.lectura.numero_recibo) || 'sin número';
+      return registrarRecibo(x, pago, curso, { numero, sucursal: null, estudiantes: [], monto: pago.monto ?? pago.lectura.monto ?? 0 }, true);
+    }
     if (!curso) return actualizar(pago, { motivo: 'Elige el curso antes de confirmar' });
     if (pago.estado === 'datos' && curso.club) return completarClub(x, pago, curso, false);
     if (curso.aula && (pago.estado === 'datos' || (pago.estado === 'revisar' && pago.oportunidad_id))) return completarAula(x, pago, curso, false);
@@ -607,6 +622,7 @@ export async function revisarPagos(c: Config): Promise<void> {
   for (const pago of conDatos || []) await leerDatos(x, pago);
 
   await revisarReservas(x);
+  await buscarComprobantesPendientes(x);
 }
 
 // ---------- Reserva en el sistema del club ----------
@@ -905,12 +921,184 @@ async function revisarReservas(x: Vuelta): Promise<void> {
     const r = lista.find((y) => y.id === pago.club_reserva_id);
     const curso = x.cursos.find((k) => k.id === pago.curso_id);
     if (!r || !curso || r.estado === 'pendiente') continue;
-    if (r.estado === 'aprobada') await inscribir(x, pago, curso, true);
-    else {
+    if (r.estado === 'aprobada') {
+      await inscribir(x, pago, curso, true);
+      await mandarComprobanteClub(x, pago, cfg).catch((err) => console.error('Club: no se pudo mandar el comprobante:', (err as Error).message));
+    } else {
       await actualizar(pago, { estado: 'revisar', motivo: `La reserva se ${r.estado === 'rechazada' ? 'rechazó' : 'anuló'} en el club${r.motivo ? `: ${r.motivo}` : ''}` });
       await registrar(empresaId, pago.contacto_id, 'pago', `La reserva de +${pago.telefono.split('@')[0]} se ${r.estado === 'rechazada' ? 'rechazó' : 'anuló'} en el club.`);
     }
   }
+}
+
+// ---------- Comprobante del club ----------
+
+// Al aprobar la reserva, tu sistema emite el comprobante (el mismo PDF que imprime la
+// secretaria). Se le manda al cliente apenas aparece: enseguida y, si todavía no llegó
+// (tu sistema lo sube al sincronizar), se vuelve a buscar cada 10 minutos durante un día.
+// Necesita el permiso «Consultas del CRM de WhatsApp» del vendedor; sin él no hace nada.
+const BUSCAR_COMPROBANTE_MS = 24 * HORA;
+const ultimaBusqueda = new Map<string, number>();
+
+async function subirPdf(empresaId: string, numero: string, datos: Buffer): Promise<string | null> {
+  // Nombre imposible de adivinar: el PDF tiene datos de la familia.
+  const ruta = `comprobantes/${empresaId}/${randomUUID()}/Comprobante-${numero.replace(/[^A-Za-z0-9-]/g, '')}.pdf`;
+  const { error } = await db.storage.from('media').upload(ruta, datos, { contentType: 'application/pdf' });
+  if (error) {
+    console.error('Club: no se pudo subir el PDF del comprobante:', error.message);
+    return null;
+  }
+  return db.storage.from('media').getPublicUrl(ruta).data.publicUrl;
+}
+
+// true si ya no hay que seguir buscando (se mandó, o no hay permiso).
+async function mandarComprobanteClub(x: Vuelta, pago: PagoRow, cfg: ConfigClub): Promise<boolean> {
+  if (!pago.club || pago.club.comprobante_listo) return true;
+  const celular = celularDeChat(pago.telefono);
+  if (!celular) return true;
+  const r = await comprobantesPorCelular(cfg, celular, pago.creado_en);
+  if (!r) return true;
+  const yaMandados = new Set(pago.club.comprobantes ?? []);
+  const anulados = new Set(r.anulados || []);
+  const nuevos = (r.comprobantes || []).filter((c) => !yaMandados.has(c.id) && c.contenido?.lineas).reverse();
+  if (!nuevos.length) return false;
+  const mensajes: MensajePago[] = [];
+  for (const c of nuevos.slice(0, 3)) {
+    const url = await subirPdf(x.c.ia.empresa_id, c.numero, await generarPdf(c.contenido, anulados));
+    if (!url) return false;
+    mensajes.push({ tipo: 'comprobante', texto: mensajeWhatsapp(c.contenido) }, { tipo: 'comprobante', texto: `Comprobante ${c.numero}.pdf`, pdf: url });
+  }
+  await mandar(x, pago, mensajes);
+  await actualizar(pago, { club: { ...pago.club, comprobantes: [...yaMandados, ...nuevos.map((c) => c.id)], numeros: [...(pago.club.numeros ?? []), ...nuevos.map((c) => c.numero)], comprobante_listo: true } });
+  await registrar(x.c.ia.empresa_id, pago.contacto_id, 'pago', `Se le mandó el comprobante del club ${nuevos.map((c) => c.numero).join(', ')}.`);
+  return true;
+}
+
+async function buscarComprobantesPendientes(x: Vuelta): Promise<void> {
+  const empresaId = x.c.ia.empresa_id;
+  if (Date.now() - (ultimaBusqueda.get(empresaId) ?? 0) < 10 * MIN) return;
+  ultimaBusqueda.set(empresaId, Date.now());
+  const { data } = await db
+    .from('siguelo_pagos')
+    .select('*')
+    .eq('empresa_id', empresaId)
+    .eq('estado', 'inscrito')
+    .gte('actualizado_en', new Date(Date.now() - BUSCAR_COMPROBANTE_MS).toISOString())
+    .limit(20);
+  // Los recién inscritos ya se buscaron al aprobarse la reserva.
+  const pendientes = (data || []).filter((p) => p.club_reserva_id && p.club && !p.club.comprobante_listo && Date.now() - ms(p.actualizado_en) > 5 * MIN);
+  if (!pendientes.length) return;
+  const cfg = await configClub(empresaId);
+  if (!cfg) return;
+  for (const pago of pendientes) {
+    try {
+      await mandarComprobanteClub(x, pago, cfg);
+    } catch (err) {
+      console.error('Club: no se pudo buscar el comprobante:', (err as Error).message);
+      return;
+    }
+  }
+}
+
+// ---------- Recibos de papel del club ----------
+
+// El recibo está bien (verificado en tu sistema, o lo confirmaste tú): venta ganada, sin
+// reserva (ya pagó en la sucursal).
+async function registrarRecibo(
+  x: Vuelta,
+  pago: PagoRow,
+  curso: CursoRow | null,
+  r: { numero: string; sucursal: string | null; estudiantes: string[]; monto: number },
+  aMano = false,
+): Promise<void> {
+  const empresaId = x.c.ia.empresa_id;
+  const contacto = await contactoDe(pago.contacto_id);
+  const hechos: string[] = [];
+  let oportunidadId: string | null = pago.oportunidad_id ?? null;
+  if (contacto && curso) {
+    oportunidadId = await oportunidadGanada(empresaId, contacto.id, curso, r.monto);
+    if (oportunidadId) hechos.push(`oportunidad ganada de ${formatoMonto(r.monto, curso.moneda)}`);
+    const etapa = await moverDeEtapa(empresaId, contacto, curso, pago.linea_id);
+    if (etapa) hechos.push(`pasó a "${etapa}"`);
+  }
+  const nombres = r.estudiantes.filter(Boolean).join(' y ');
+  const donde = r.sucursal ? ` de nuestra sucursal ${r.sucursal}` : '';
+  await actualizar(pago, {
+    estado: 'inscrito',
+    monto: r.monto,
+    accion: null,
+    oportunidad_id: oportunidadId,
+    motivo: aMano ? `Recibo del club ${r.numero} confirmado a mano` : `Recibo del club ${r.numero} verificado en tu sistema (sucursal ${r.sucursal ?? '?'}${nombres ? `, ${nombres}` : ''})`,
+    club: { tutor: null, estudiantes: [], ...(pago.club || {}), numeros: [...(pago.club?.numeros ?? []), r.numero], comprobante_listo: true },
+  });
+  const saludo = contacto?.nombre ? `¡Gracias, ${contacto.nombre.trim().split(/\s+/)[0]}!` : '¡Gracias!';
+  await mandar(x, pago, [{ tipo: 'recibo', texto: `${saludo} Vimos tu recibo N.º ${r.numero}${donde}: ya está registrado ✅${nombres ? ` (${nombres})` : ''}` }]);
+  if (!aMano) await avisar(x, pago, `🧾 ${quien(contacto?.nombre, pago.telefono)} mandó su recibo del club ${r.numero} (${r.sucursal ?? 'sucursal ?'}): ✅ está en tu sistema${hechos.length ? `; ${hechos.join(' · ')}` : ''}.`);
+  await registrar(empresaId, pago.contacto_id, 'pago', `Recibo del club ${r.numero} ${aMano ? 'confirmado a mano' : `verificado en el sistema (${r.sucursal ?? '?'})`}, ${formatoMonto(r.monto, curso?.moneda ?? 'Bs')}${hechos.length ? `: ${hechos.join(' · ')}` : ''}.`);
+}
+
+// Mandó la foto de un recibo del club (con su logo): pagó en una sucursal. Se busca su
+// número en tu sistema del club. Si está (y no se anuló), queda registrado como venta
+// ganada y se le agradece. Si no se puede verificar, se le pregunta de qué sucursal es y
+// queda para revisar; si no coincide con ningún recibo o se ve editado, queda para
+// revisar. Nunca se rechaza solo: un recibo raro lo decides tú.
+const numeroRecibo = (t: string | null | undefined) => String(t || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+
+async function reciboDelClub(x: Vuelta, pago: PagoRow, l: LecturaComprobante, candidatos: CursoRow[]): Promise<void> {
+  const empresaId = x.c.ia.empresa_id;
+  const contactoId = pago.contacto_id ?? (await asegurarContacto(empresaId, pago.telefono));
+  const numero = numeroRecibo(l.numero_recibo);
+  const curso = candidatos.find((k) => k.club) ?? null;
+  await actualizar(pago, { contacto_id: contactoId, lectura: l, curso_id: curso?.id ?? null, transaccion: numero ? `RECIBO-${numero}` : null, monto: l.monto });
+  const contacto = await contactoDe(contactoId);
+
+  // ¿Es uno que ya mandó, o el PDF que le mandamos nosotros?
+  if (numero && contactoId) {
+    const { data: suyos } = await db.from('siguelo_pagos').select('id, transaccion, club').eq('contacto_id', contactoId).neq('id', pago.id).limit(50);
+    if ((suyos || []).some((p) => p.transaccion === `RECIBO-${numero}` || p.club?.numeros?.includes(numero))) {
+      return actualizar(pago, { estado: 'no_es', motivo: `Recibo del club ${numero} que ya estaba registrado` });
+    }
+  }
+
+  const cfg = await configClub(empresaId);
+  let r: ReciboClub | null = null;
+  let error = '';
+  if (cfg && numero) {
+    try {
+      r = await verificarRecibo(cfg, numero);
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+  const sospechas = l.senales_edicion.length ? ` Señales de edición: ${l.senales_edicion.join('; ')}.` : '';
+
+  if (r?.existe && !r.anulado && !sospechas) {
+    return registrarRecibo(x, pago, curso, { numero: r.numero, sucursal: r.sucursal, estudiantes: r.estudiantes || [], monto: Number(r.total_pagado) || l.monto || 0 });
+  }
+
+  // No se pudo verificar solo: se le pregunta de dónde es y lo revisas tú.
+  const motivo = r?.existe && r.anulado
+    ? `Recibo del club ${r.numero} ANULADO en tu sistema.${sospechas}`
+    : r?.existe
+      ? `Recibo del club ${r.numero}: está en tu sistema pero la foto se ve editada.${sospechas}`
+      : r && !r.existe
+        ? `Recibo del club ${numero} que NO está en tu sistema (puede ser de otro lado o falso).${sospechas}`
+        : !numero
+          ? `Recibo del club sin número legible.${sospechas}`
+          : !cfg
+            ? `Recibo del club ${numero}: tu sistema del club no está conectado para verificarlo.${sospechas}`
+            : error
+              ? `Recibo del club ${numero}: no se pudo verificar (${error}).${sospechas}`
+              : `Recibo del club ${numero}: el CRM no tiene el permiso «Consultas del CRM» para verificarlo.${sospechas}`;
+  const dudoso = !!(sospechas || (r && (!r.existe || r.anulado)));
+  await actualizar(pago, { estado: 'revisar', motivo });
+  await mandar(x, pago, [
+    dudoso
+      ? { tipo: 'revisar', texto: rellenar(textosDe(curso ?? x.cursos[0]).revisar, contacto?.nombre, { curso: curso?.nombre ?? '' }) }
+      : { tipo: 'recibo_sucursal', texto: '¡Gracias por mandar tu recibo! 🙌 ¿De qué sucursal es (dónde pagaste)? Así lo registramos.' },
+  ]);
+  await avisar(x, pago, `🧾 ${quien(contacto?.nombre, pago.telefono)} mandó un recibo del club para revisar: ${motivo}`);
+  await registrar(empresaId, contactoId, 'pago', `Recibo del club para revisar: ${motivo}`);
 }
 
 // Para el QR de la IA: los cursos de un negocio con su imagen de pago.

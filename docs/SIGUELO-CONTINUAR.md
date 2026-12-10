@@ -490,6 +490,21 @@ npm test
   asistente guardan tus frases con la acción `frases_anuncio`. El contacto directo de una sucursal puede ser un encargado
   ("Prof. Gustavo"): si el nombre empieza con un cargo no se le llama secretaria (`textos.ts`).
 
+- **Consultas al sistema del club (2026-12-10):** el sistema del club tiene funciones `crm_*` (migración
+  `20261211000000_consultas_crm.sql` de ese repositorio) que solo responden si el Director marca «Consultas del CRM de
+  WhatsApp» en el vendedor con que entra el CRM (pantalla Vendedores); cada consulta queda en la auditoría del club y solo
+  ve las sucursales del vendedor. En el CRM: `club/consultas.ts` (sin permiso devuelven null y todo sigue como antes).
+  1) **Comprobante en PDF:** al aprobarse una reserva se busca el comprobante con el celular del chat
+  (`crm_comprobantes_por_celular`) y se le manda el mensaje del club + el PDF (`club/comprobantePdf.ts` es copia del
+  generador del club, commit 804a68b; el logo va en `club/logoClub.ts`; el PDF se sube a `media/comprobantes/…`). Si aún
+  no está, se busca cada 10 min durante un día (`club.comprobante_listo` / `club.comprobantes` en el pago).
+  2) **La IA ve a la familia:** si el celular del chat es de un papá o mamá del club, el contexto trae a sus hijos con
+  curso, horario, hasta cuándo pagó y saldo (`familiaParaIA`, 10 min en memoria).
+  3) **Recibos de papel:** la lectura marca `es_recibo_club` (logo del club) y `numero_recibo`; se verifica con
+  `crm_verificar_recibo`. Si está y no se anuló: venta ganada sin reserva y se le agradece. Si no está, se ve editado, está
+  anulado o no se puede verificar: queda para revisar (nunca se rechaza solo); sin número legible se le pregunta la
+  sucursal. Confirmar a mano un recibo no crea reserva. El mismo recibo (o el PDF que le mandamos) no cuenta dos veces.
+
 ### Pendientes conocidos e ideas
 - La IA no ve las fotos del cliente (salvo comprobantes en Pagos).
 - El selector de etapa dentro del chat (curso: `HiloMensajes`/`PanelContacto`) lista etapas de todos los embudos.

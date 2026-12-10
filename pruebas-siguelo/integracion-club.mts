@@ -2,7 +2,7 @@
 // precios en vivo, y una inscripción pagada queda como "reserva de vendedor".
 // Con un sistema del club falso (imita sus funciones), WhatsApp falso y OpenAI falsa.
 import assert from 'node:assert/strict';
-import { pg, reloj, prepararBase } from './mock-db.mjs';
+import { pg, reloj, prepararBase, subidos } from './mock-db.mjs';
 import { enviados } from './mock-sesiones.mjs';
 import { redirigidos } from './hooks.mjs';
 
@@ -28,7 +28,7 @@ const TARIFAS = [
   { id: 't1', nombre: 'Lunes, miércoles y viernes', dias: [1, 3, 5], clases: 12, precios: [180, 299, 380], desde: null, hasta: null, promocion: false },
   { id: 't2', nombre: 'Solo sábados', dias: [6], clases: 4, precios: [100, 150, 200], desde: null, hasta: null, promocion: false },
 ];
-const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0 };
+const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[] };
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
 const resp = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
@@ -65,6 +65,20 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
       club.reservas.push(cuerpo.p_reserva);
       club.estados.set(cuerpo.p_reserva.id, 'pendiente');
       return resp(null);
+    }
+    if (ruta.startsWith('/rest/v1/rpc/crm_')) {
+      club.consultas.push({ fn: ruta.slice(13), ...cuerpo });
+      if (!club.permisoCrm) return resp({ code: '42501', message: 'Este usuario no tiene el permiso de consultas del CRM.' }, 403);
+      if (ruta === '/rest/v1/rpc/crm_estudiantes_por_celular')
+        return resp(cuerpo.p_celular === '70000009'
+          ? { tutor: 'Rosa Quispe', hijos: [{ nombre: 'Leo Quispe', numero: 'Q1-0009', estado: 'activo', sucursal: 'Quillacollo', cursos: [{ curso: 'Ajedrez', sucursal: 'Quillacollo', dias: [1, 3, 5], hora_inicio: '16:00', hora_fin: '17:00', estado: 'saldo', fin: '2027-01-13', saldo: 50 }] }] }
+          : { tutor: null, hijos: [] });
+      if (ruta === '/rest/v1/rpc/crm_verificar_recibo')
+        return resp(cuerpo.p_numero === 'Q1-R000777'
+          ? { existe: true, numero: 'Q1-R000777', tipo: 'pago', sucursal: 'Quillacollo', emitido_en: '2026-12-01T15:00:00Z', total_pagado: 180, saldo: 0, tutor_celular: '70000011', estudiantes: ['Leo Quispe'], cursos: ['Ajedrez'], anulado: false }
+          : { existe: false, numero: cuerpo.p_numero });
+      if (ruta === '/rest/v1/rpc/crm_comprobantes_por_celular')
+        return resp({ comprobantes: club.comprobantes.filter((c) => c.contenido.tutor?.celular === cuerpo.p_celular && c.emitido_en >= cuerpo.p_desde), anulados: [] });
     }
     if (ruta === '/rest/v1/rpc/vendedor_reservas') return resp([...club.estados].map(([id, estado]) => ({ id, estado, motivo: estado === 'rechazada' ? 'la familia no vino' : null })));
     return resp({ message: `ruta desconocida ${ruta}` }, 404);
@@ -155,6 +169,7 @@ await escribe(ana.conv, '¿Qué horarios hay de ajedrez y cuánto cuesta?');
 avanzar(MIN);
 responder = (sistema) => {
   assert.match(sistema, /HORARIOS, CUPOS Y PRECIOS EN VIVO/);
+  assert.doesNotMatch(sistema, /YA ES DEL CLUB/, 'Ana no tiene hijos en el club');
   assert.match(sistema, /- Ajedrez: Lunes\/Miércoles\/Viernes · 16:00 a 17:00 \(hay cupo\); Sábado · 10:00 a 11:00 \(LLENO\)/);
   assert.match(sistema, /- Dibujo y Pintura: Lunes\/Miércoles\/Viernes · 17:00 a 18:00 \(quedan 2 cupos\)/);
   assert.match(sistema, /Lunes\/Miércoles\/Viernes, 12 clases al mes: 1 curso Bs 180 · 2 cursos Bs 299 · 3 cursos Bs 380/);
@@ -164,6 +179,22 @@ await leerPendientes(await config());
 await salida();
 assert.match(a('59170000001').at(-1)!.texto, /16:00 a 17:00/);
 paso('la IA responde con los horarios, cupos y precios de tu sistema, en vivo (y sabe qué grupo está lleno)');
+
+// La mamá de un alumno pregunta por su hijo: la IA ve sus datos (solo los de su mismo celular).
+const rosa = await chat('59170000009', 'Rosa');
+await escribe(rosa.conv, '¿A qué hora es la clase de mi hijo y cuánto debo?');
+avanzar(MIN);
+let vioFamilia = '';
+responder = (sistema) => {
+  vioFamilia = sistema;
+  return { resumen: 'Pregunta por su hijo', puede_responder: true, respuesta: 'Leo tiene Ajedrez lunes, miércoles y viernes de 16:00 a 17:00; queda un saldo de Bs 50.' };
+};
+await leerPendientes(await config());
+assert.match(vioFamilia, /ESTE CLIENTE YA ES DEL CLUB/);
+assert.match(vioFamilia, /Papá, mamá o tutor: Rosa Quispe\n- Leo Quispe \(sucursal Quillacollo\)\n  · Ajedrez · Lunes\/Miércoles\/Viernes 16:00 a 17:00 · debe saldo · pagado hasta 13\/01\/2027 · saldo Bs 50/);
+assert.ok(club.consultas.some((q) => q.fn === 'crm_estudiantes_por_celular' && q.p_celular === '70000009'));
+await salida();
+paso('si quien escribe ya tiene hijos en el club, la IA ve sus cursos, horario, hasta cuándo pagó y su saldo');
 
 // ---------- 3. Pagó: se confirma y se le piden solo los datos que faltan ----------
 await escribe(ana.conv, 'Quiero inscribir a mi hijo Juan Pérez Rojas en ajedrez lunes miércoles y viernes a las 4');
@@ -218,15 +249,48 @@ assert.match(a('59170000001').at(-1)!.texto, /Ya tenemos todo para la inscripci�
 assert.match(a('59179999999').at(-1)!.texto, /quedó en "Reservas de vendedores" de tu sistema del club/);
 paso('con sus datos completos, la reserva queda en tu sistema (tutor, niño, curso, horario, total, pago y foto) y te avisa');
 
-// ---------- 5. La confirmas en tu sistema: recibe el link ----------
+// ---------- 5. La confirmas en tu sistema: recibe el link y su comprobante ----------
 club.estados.set(res.id, 'aprobada');
 avanzar(3 * MIN);
 await revisarPagos(await config());
 p = await pagoDe(ana.contacto);
 assert.equal(p.estado, 'inscrito');
+assert.deepEqual(club.consultas.at(-1), { fn: 'crm_comprobantes_por_celular', p_celular: '70000001', p_desde: new Date(p.creado_en).toISOString() }, 'busca el comprobante con el celular del chat (sin 591)');
+assert.equal(p.club.comprobante_listo, undefined, 'tu sistema todavía no subió el comprobante: se sigue buscando');
 await salida();
 assert.match(a('59170000001').at(-1)!.texto, /Ya estás inscrito en Ajedrez \(Lunes\/Miércoles\/Viernes · 16:00 a 17:00\)! 🎉[\s\S]*https:\/\/chat\.whatsapp\.com\/CLUB/);
 paso('cuando la confirmas en tu sistema, le llega el link del grupo');
+
+// El comprobante llega a tu sistema (la secretaria sincroniza): a los 10 minutos se le manda el PDF.
+const linea = (estudiante: string) => ({ estudiante, numeroInscrito: 'Q1-0001', curso: 'Ajedrez', grupo: 'Lunes/Miércoles/Viernes 16:00 a 17:00', periodoInicio: '2026-12-14', periodoFin: '2027-01-13', clases: 12, total: 180, pagadoAntes: 0, pagadoAhora: 180, saldo: 0, pagoId: 'pago-1' });
+club.comprobantes.push({
+  id: 'comp-1', numero: 'Q1-R000501', tipo: 'inscripcion', emitido_en: iso(reloj.ahora),
+  contenido: { version: 1, tipo: 'inscripcion', numero: 'Q1-R000501', emitidoEn: iso(reloj.ahora), sucursal: { nombre: 'Quillacollo', direccion: null, whatsapp: null, telefonos: [], grupoWhatsapp: 'https://chat.whatsapp.com/CLUB' }, cobradoPor: 'WhatsApp SígueloCRM', metodo: 'qr', tutor: { nombre: 'María Rojas', celular: '70000001' }, lineas: [linea('Juan Pérez Rojas')], totalPagado: 180, saldoTotal: 0 },
+});
+const antesPdf = enviados.length;
+avanzar(4 * MIN);
+await revisarPagos(await config());
+await salida();
+assert.equal(enviados.length, antesPdf, 'no se busca de nuevo antes de 10 minutos');
+avanzar(7 * MIN);
+await revisarPagos(await config());
+p = await pagoDe(ana.contacto);
+assert.equal(p.club.comprobante_listo, true);
+assert.deepEqual(p.club.comprobantes, ['comp-1']);
+await salida();
+const [texto, pdf] = a('59170000001').slice(-2);
+assert.match(texto.texto, /^Hola María, le enviamos su comprobante N\.º Q1-R000501 de Club Infinity Chess \(Quillacollo\)\.\nPagado: Bs 180,00\./);
+assert.match(texto.texto, /aprendizaje de Juan! 🎉/);
+assert.match(pdf.documento, /^https:\/\/falso\/storage\/v1\/object\/public\/media\/comprobantes\/.+\/Comprobante-Q1-R000501\.pdf$/);
+const archivo = subidos.get(pdf.documento.replace('https://falso/storage/v1/object/public/', ''));
+assert.equal(archivo.tipo, 'application/pdf');
+assert.equal(Buffer.from(archivo.datos).subarray(0, 5).toString(), '%PDF-', 'es el PDF del comprobante');
+assert.ok(archivo.datos.length < 300_000, `el PDF es liviano (${archivo.datos.length} bytes)`);
+const consultasAntes = club.consultas.length;
+avanzar(15 * MIN);
+await revisarPagos(await config());
+assert.equal(club.consultas.length, consultasAntes, 'ya mandado, no se vuelve a buscar');
+paso('cuando tu sistema tiene el comprobante, le llega el PDF (el mismo que imprime la secretaria) con su mensaje, una sola vez');
 
 // ---------- 6. Si la rechazas en tu sistema, queda para revisar ----------
 const beto = await chat('59170000002', 'Beto');
@@ -248,5 +312,74 @@ assert.equal(p.estado, 'revisar');
 assert.match(p.motivo, /se rechazó en el club: la familia no vino/);
 paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en tu sistema, queda para revisar');
 
+// ---------- 7. Recibos de papel del club ----------
+{
+  const recibo = async (tel: string, nombre: string, numero: string | null, extra: Record<string, unknown> = {}) => {
+    const x = await chat(tel, nombre);
+    await foto(x.conv, `${tel}.jpg`);
+    avanzar(5_000);
+    comprobante = { es_comprobante: false, es_recibo_club: true, numero_recibo: numero, monto: 180, moneda: 'BOB', fecha: null, transaccion: null, destinatario: null, senales_edicion: [], confianza: 0.9, ...extra };
+    await revisarPagos(await config());
+    await salida();
+    return { ...x, pago: await pagoDe(x.contacto) };
+  };
+  const reservas = club.reservas.length;
+  const carla = await recibo('59170000011', 'Carla Mendoza', 'q1-r000777');
+  assert.equal(carla.pago.estado, 'inscrito', carla.pago.motivo);
+  assert.match(carla.pago.motivo, /Recibo del club Q1-R000777 verificado en tu sistema \(sucursal Quillacollo, Leo Quispe\)/);
+  assert.equal(Number(carla.pago.monto), 180);
+  assert.ok(carla.pago.oportunidad_id, 'queda la venta ganada');
+  assert.equal(a('59170000011').at(-1)!.texto, '¡Gracias, Carla! Vimos tu recibo N.º Q1-R000777 de nuestra sucursal Quillacollo: ya está registrado ✅ (Leo Quispe)');
+  assert.ok(club.consultas.some((q) => q.fn === 'crm_verificar_recibo' && q.p_numero === 'Q1-R000777'));
+  assert.equal(club.reservas.length, reservas, 'ya pagó en la sucursal: no se hace otra reserva');
+  paso('un recibo de papel del club que está en tu sistema: venta ganada y se le agradece (sin otra reserva)');
+
+  const dani = await recibo('59170000012', 'Dani', 'Q1-R999999');
+  assert.equal(dani.pago.estado, 'revisar');
+  assert.match(dani.pago.motivo, /Recibo del club Q1-R999999 que NO está en tu sistema/);
+  assert.match(a('59170000012').at(-1)!.texto, /Lo estamos revisando/);
+  assert.match(a('59179999999').at(-1)!.texto, /mandó un recibo del club para revisar/);
+  const eva = await recibo('59170000013', 'Eva', null);
+  assert.equal(eva.pago.estado, 'revisar');
+  assert.match(eva.pago.motivo, /sin número legible/);
+  assert.match(a('59170000013').at(-1)!.texto, /¿De qué sucursal es \(dónde pagaste\)\?/);
+  const fer = await recibo('59170000014', 'Fer', 'Q1-R000777', { senales_edicion: ['números desalineados'] });
+  assert.equal(fer.pago.estado, 'revisar');
+  assert.match(fer.pago.motivo, /se ve editada\. Señales de edición: números desalineados/);
+  assert.notEqual(dani.pago.estado, 'rechazado');
+  paso('un recibo que no está en tu sistema, sin número o que se ve editado queda para revisar (nunca se rechaza solo); si no hay número, se le pregunta la sucursal');
+
+  await pg.query(`update siguelo_pagos set accion = 'confirmar' where id = $1`, [dani.pago.id]);
+  await revisarPagos(await config());
+  await salida();
+  const d2 = await pagoDe(dani.contacto);
+  assert.equal(d2.estado, 'inscrito');
+  assert.match(d2.motivo, /confirmado a mano/);
+  assert.equal(club.reservas.length, reservas, 'confirmar un recibo no crea una reserva en el club');
+  assert.match(a('59170000012').at(-1)!.texto, /Vimos tu recibo N\.º Q1-R999999: ya está registrado ✅/);
+  avanzar(5 * MIN);
+  await foto(carla.conv, 'carla-otra-vez.jpg');
+  avanzar(5_000);
+  await revisarPagos(await config());
+  const otra = await pagoDe(carla.contacto);
+  assert.notEqual(otra.id, carla.pago.id);
+  assert.equal(otra.estado, 'no_es', 'si vuelve a mandar el mismo recibo no se registra dos veces');
+  paso('si confirmas un recibo a mano, queda registrado sin reserva; el mismo recibo dos veces no se cuenta doble');
+}
+
+// ---------- 8. Sin el permiso «Consultas del CRM», el CRM sigue como antes ----------
+{
+  const { configClub } = await import(R + 'club/club.ts');
+  const { comprobantesPorCelular, verificarRecibo, celularDeChat } = await import(R + 'club/consultas.ts');
+  const cfg = (await configClub(empresa))!;
+  club.permisoCrm = false;
+  assert.equal(await comprobantesPorCelular(cfg, '70000001', iso(reloj.ahora)), null);
+  assert.equal(await verificarRecibo(cfg, 'Q1-R000501'), null);
+  club.permisoCrm = true;
+  assert.equal(celularDeChat('59170000001@s.whatsapp.net'), '70000001');
+  assert.equal(celularDeChat('5491122334455@s.whatsapp.net'), '5491122334455');
+  paso('sin el permiso «Consultas del CRM» las consultas devuelven nada (sin romper) y el celular del chat se lee sin el 591');
+}
+
 console.log(`\n${ok} pasos OK · inicios de sesión del vendedor: ${club.logins} · mensajes "enviados":`);
-for (const e of enviados) console.log('  →', e.jid.split('@')[0], JSON.stringify(e.texto).slice(0, 140));
+for (const e of enviados) console.log('  →', e.jid.split('@')[0], JSON.stringify(e.texto ?? e.documento).slice(0, 140));

@@ -236,8 +236,21 @@ const auth = {
 // Las tablas que en una cuenta real pasan de 1000 filas (las pruebas bajan db.maxFilas para verlo con pocas).
 const TABLAS_GRANDES = new Set(['contactos', 'conversaciones', 'mensajes', 'siguelo_seguimientos', 'siguelo_cola']);
 
+// Archivos subidos al Storage falso (bucket/ruta → bytes).
+export const subidos = new Map();
+const storage = {
+  from: (bucket) => ({
+    async upload(ruta, datos, opciones = {}) {
+      subidos.set(`${bucket}/${ruta}`, { datos, tipo: opciones.contentType });
+      return { data: { path: ruta }, error: null };
+    },
+    getPublicUrl: (ruta) => ({ data: { publicUrl: `https://falso/storage/v1/object/public/${bucket}/${ruta}` } }),
+  }),
+};
+
 export const db = {
   auth,
+  storage,
   from: (t) => new Consulta(t),
   // Filas que devuelve Supabase como mucho en un pedido (para probar que se lee por partes).
   maxFilas: 1000,

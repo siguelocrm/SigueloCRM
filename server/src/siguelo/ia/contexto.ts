@@ -31,6 +31,8 @@ export type DatosContexto = {
   bots?: BotCorto[];
   // Horarios, cupos y precios en vivo de su sucursal en el sistema del club ('' si no está conectado).
   club?: string;
+  // Los hijos inscritos de quien escribe, según tu sistema del club (por su mismo celular; '' si no hay).
+  familia?: string;
   // Planes de los cursos virtuales del Aula ('' si no está conectada o este negocio no los vende).
   aula?: string;
   // Lo que respondió el dueño a preguntas que no estaban en la ficha (Redes sociales).
@@ -198,6 +200,17 @@ ${d.club.trim()}
 """
 - Para horarios, cupos y mensualidades usa estos datos. No ofrezcas un grupo LLENO: ofrece otro horario del mismo curso o, si no hay, otra sucursal. Si quedan pocos cupos, puedes decirlo.
 - Si pregunta por horarios en general, NO le mandes la lista completa: primero pregúntale qué curso o cursos le interesan (y, si sirve, qué días o a qué hora puede). Cuando lo diga, dale solo los horarios de esos cursos que le sirven, uno por línea.
+
+`
+      : ''
+  }${
+    d.familia?.trim()
+      ? `ESTE CLIENTE YA ES DEL CLUB (tu sistema, por el mismo celular con que escribe):
+"""
+${d.familia.trim()}
+"""
+- Es una familia que ya conoces: no le ofrezcas la inscripción como si fuera nuevo. Si pregunta por el horario, los días, hasta cuándo pagó o cuánto debe de sus hijos, respóndele con estos datos.
+- No le leas todo de una: responde solo lo que pregunta. Si pregunta por un niño que no está en esta lista, no inventes: pásale el número de la secretaria o encargado de la sucursal.
 
 `
       : ''

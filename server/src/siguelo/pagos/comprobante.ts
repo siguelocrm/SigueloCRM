@@ -7,9 +7,10 @@ import type { ControlPago, CursoRow, LecturaComprobante } from '../tipos.js';
 // decide, sin IA, si el pago se confirma, se rechaza o queda para revisar.
 
 export const PROMPT_COMPROBANTE = `Analiza el archivo adjunto. Determina si es un comprobante de pago (transferencia bancaria, pago por QR, depósito o billetera móvil).
+Si en cambio es un RECIBO o COMPROBANTE IMPRESO O ESCRITO DEL CLUB Infinity Chess (con el logo del club: piezas de ajedrez y "INFINITY CHESS"; el que da la secretaria al pagar en la sucursal), es_recibo_club es true (aunque es_comprobante sea false) y numero_recibo es su número (por ejemplo "Q1-R000123"). Sin el logo del club, es_recibo_club es false.
 Extrae los datos exactamente como aparecen. Revisa con cuidado señales de edición o falsificación (tipografías distintas, números desalineados, recortes, fondos alterados, fechas o montos sobrescritos, una pantalla que no corresponde al banco).
 Responde SOLO con un JSON con esta forma:
-{"es_comprobante": true/false, "monto": número o null, "moneda": "BOB", "USD"... o null, "fecha": "YYYY-MM-DD HH:mm" o null, "transaccion": "número de transacción/operación/comprobante" o null, "pagador": texto o null, "banco": texto o null, "destinatario": "nombre de quien recibe" o null, "cuenta_destino": texto o null, "glosa": "concepto o descripción" o null, "senales_edicion": ["..."], "confianza": número entre 0 y 1}`;
+{"es_comprobante": true/false, "es_recibo_club": true/false, "numero_recibo": "N.º del recibo tal como aparece" o null, "monto": número o null, "moneda": "BOB", "USD"... o null, "fecha": "YYYY-MM-DD HH:mm" o null, "transaccion": "número de transacción/operación/comprobante" o null, "pagador": texto o null, "banco": texto o null, "destinatario": "nombre de quien recibe" o null, "cuenta_destino": texto o null, "glosa": "concepto o descripción" o null, "senales_edicion": ["..."], "confianza": número entre 0 y 1}`;
 
 // "1.234,56" / "1,234.56" / "150,00" / "Bs 150" → número
 export function leerMonto(crudo: unknown): number | null {
@@ -37,6 +38,7 @@ export function validarLectura(j: Record<string, unknown>): LecturaComprobante {
   const confianza = Number(j.confianza);
   return {
     es_comprobante: j.es_comprobante === true,
+    ...(j.es_recibo_club === true ? { es_recibo_club: true, numero_recibo: textoONull(j.numero_recibo) } : {}),
     monto: leerMonto(j.monto),
     moneda: textoONull(j.moneda),
     fecha: textoONull(j.fecha),

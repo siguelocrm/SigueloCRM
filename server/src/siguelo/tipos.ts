@@ -378,6 +378,9 @@ export type CursoRow = {
 // Lo que la IA lee de un comprobante.
 export type LecturaComprobante = {
   es_comprobante: boolean;
+  // Un recibo de papel (o PDF) del club, con su logo: se verifica en tu sistema del club.
+  es_recibo_club?: boolean;
+  numero_recibo?: string | null;
   monto: number | null;
   moneda: string | null;
   fecha: string | null; // "YYYY-MM-DD HH:mm"
@@ -396,7 +399,14 @@ export type EstadoPago = 'leyendo' | 'no_es' | 'revisar' | 'rechazado' | 'datos'
 // curso_texto: "Ajedrez (Lunes/Miércoles/Viernes · 16:00 a 17:00)", se llena al dejar la reserva.
 // Lo que se va juntando para inscribir en el Aula virtual (plan = id del plan del aula).
 export type DatosAula = { alumno: string | null; plan: string | null; usuario_id?: string | null; usuario?: string | null; nueva?: boolean; inscrito_en?: string | null };
-export type DatosClub = { tutor: string | null; estudiantes: { nombre: string | null; fecha_nacimiento: string | null; grupo: string | null; curso_texto?: string | null }[] };
+export type DatosClub = {
+  tutor: string | null;
+  estudiantes: { nombre: string | null; fecha_nacimiento: string | null; grupo: string | null; curso_texto?: string | null }[];
+  // Comprobantes del club ya mandados al cliente (ids) y si ya no hay que buscar más.
+  comprobantes?: string[];
+  numeros?: string[];
+  comprobante_listo?: boolean;
+};
 export type PagoRow = {
   id: string;
   empresa_id: string;

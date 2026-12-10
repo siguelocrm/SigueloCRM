@@ -520,8 +520,11 @@ export async function aplicarUna(empresaId: string, a: Accion): Promise<void> {
     const { error } = await db.from('siguelo_anuncio_ajustes').upsert({ empresa_id: empresaId, frases: a.frases, actualizado_en: ahora }, { onConflict: 'empresa_id' });
     falla(error);
     olvidarFrases();
-    // Los chats de los últimos 90 días que empezaron con una de estas frases también cuentan.
-    await revisarChatsAnteriores(empresaId, await frasesParaDetectar(empresaId));
+    // Los chats de los últimos 90 días que empezaron con una de estas frases también cuentan (en segundo
+    // plano: con miles de chats tarda más de lo que espera Claude).
+    void frasesParaDetectar(empresaId)
+      .then((f) => revisarChatsAnteriores(empresaId, f))
+      .catch((err) => console.error('Anuncios: no se pudieron revisar los chats anteriores:', (err as Error).message));
     return;
   }
   if (a.tipo === 'palabras') {
