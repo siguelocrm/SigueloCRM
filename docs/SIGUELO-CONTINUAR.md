@@ -516,6 +516,14 @@ npm test
   registrado antes de pegar la sección 58 no se manda.
   Una renovación ("Dar de alta / renovar" también emite comprobante de inscripción) recibe el comprobante sin repetir el
   link del grupo si ya se le mandó uno antes. Cuesta una consulta al club por minuto en horario (no usa la IA).
+  5) **Recordatorio de saldo pendiente** (`club/saldos.ts`, sección 59, 2026-12-11): cada día que un hijo que debe
+  tiene clase, al papá o mamá le llega desde el número de su sucursal un recordatorio amable (cuánto debe por niño y
+  curso, que puede completarlo en oficinas o el día de su clase) hasta que pague. Lo dice `crm_saldos_del_dia` del
+  sistema (mensualidades con saldo de cursos activos; sin feriados, suspensiones, congelados ni bajas; con la primera
+  clase de ese día). Sale hora y media antes de esa clase, como tarde 10:00 y no antes de 7:00 (`horaDeEnvio`: 9:30 → 8:00,
+  15:00 → 10:00); si la clase ya empezó, no sale. Justo antes de mandar se vuelve a preguntar (si pagó, no le llega).
+  Uno por familia, sucursal y día (`siguelo_ia_salida.referencia = saldo_club:fecha:sucursal`). Sin la sección 59
+  (`siguelo_club_avisos.recordar_saldo`) no manda nada; se apaga con `recordar_saldo = false`.
 - **Ponerse al día desde Claude:** herramientas `ver_al_dia` y `ponerse_al_dia` del conector (`claude/alDia.ts`), igual que el botón.
 - **Comentarios de anuncios (2026-12-11):** `meta.ts` también lee `/{página}/ads_posts` (las publicaciones de los
   anuncios no salen en el feed). Pide `pages_manage_ads` y `ads_management`: las cuentas conectadas antes deben volver a

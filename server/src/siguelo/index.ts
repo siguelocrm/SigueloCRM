@@ -8,6 +8,7 @@ import { procesarSalida } from './ia/salida.js';
 import { chatsSinRespuesta, type ChatSinRespuesta } from './ia/alDia.js';
 import { revisarPagos } from './pagos/inscripcion.js';
 import { avisarInscripcionesClub } from './club/avisos.js';
+import { recordarSaldosClub } from './club/saldos.js';
 import { revisarRedes } from './redes/redes.js';
 import type { AjustesRow } from './tipos.js';
 import { candadoConVigia, candadosPorClave, conCandadoEsperando } from './candados.js';
@@ -123,6 +124,8 @@ let pagosTodos = 0;
 async function vueltaDePagos(): Promise<void> {
   // Lo registrado en tu sistema del club: comprobante (y link del grupo) cada minuto, de 8:00 a 19:00.
   for (const c of await empresasConIA()) await avisarInscripcionesClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club:', (err as Error).message));
+  // Recordatorio de saldo pendiente, antes de la clase de cada día hasta que paguen.
+  for (const c of await empresasConIA()) await recordarSaldosClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club (saldos):', (err as Error).message));
   const todas = Date.now() - pagosTodos >= PAGOS_TODOS_MS;
   let conAlgo: Set<string> | null = null;
   if (!todas) {
