@@ -28,7 +28,7 @@ const TARIFAS = [
   { id: 't1', nombre: 'Lunes, miércoles y viernes', dias: [1, 3, 5], clases: 12, precios: [180, 299, 380], desde: null, hasta: null, promocion: false },
   { id: 't2', nombre: 'Solo sábados', dias: [6], clases: 4, precios: [100, 150, 200], desde: null, hasta: null, promocion: false },
 ];
-const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], nuevos: [] as any[] };
+const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], nuevos: [] as any[], saldos: [] as any[] };
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
 const resp = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
@@ -73,6 +73,7 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
         return resp(cuerpo.p_celular === '70000009'
           ? { tutor: 'Rosa Quispe', hijos: [{ nombre: 'Leo Quispe', numero: 'Q1-0009', estado: 'activo', sucursal: 'Quillacollo', cursos: [{ curso: 'Ajedrez', sucursal: 'Quillacollo', dias: [1, 3, 5], hora_inicio: '16:00', hora_fin: '17:00', estado: 'saldo', fin: '2027-01-13', saldo: 50 }] }] }
           : { tutor: null, hijos: [] });
+      if (ruta === '/rest/v1/rpc/crm_saldos_del_dia') return resp({ fecha: cuerpo.p_fecha, familias: club.saldos });
       if (ruta === '/rest/v1/rpc/crm_comprobantes_nuevos') return resp({ comprobantes: club.nuevos.filter((c) => c.registrado_en >= cuerpo.p_desde) });
       if (ruta === '/rest/v1/rpc/crm_verificar_recibo')
         return resp(cuerpo.p_numero === 'Q1-R000777'
@@ -491,6 +492,107 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   assert.equal(celularDeChat('59170000001@s.whatsapp.net'), '70000001');
   assert.equal(celularDeChat('5491122334455@s.whatsapp.net'), '5491122334455');
   paso('sin el permiso «Consultas del CRM» las consultas devuelven nada (sin romper) y el celular del chat se lee sin el 591');
+}
+
+// ---------- 10. Recordatorio de saldo pendiente antes de la clase ----------
+{
+  const { recordarSaldosClub, horaDeEnvio, mensajeSaldo, olvidarSaldos } = await import(R + 'club/saldos.ts');
+  for (const [clase, envio] of [['09:30', '08:00'], ['15:00', '10:00'], ['08:00', '07:00'], ['11:00', '09:30'], ['07:30', '07:00'], ['18:00', '10:00']])
+    assert.equal(horaDeEnvio(clase), envio, `clase ${clase}`);
+  const zona = 'America/La_Paz';
+  const horaLP = () => new Intl.DateTimeFormat('en-GB', { timeZone: zona, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora));
+  const domingo = () => new Intl.DateTimeFormat('en-US', { timeZone: zona, weekday: 'short' }).format(new Date(reloj.ahora)) === 'Sun';
+  const hasta = (hhmm: string) => { reloj.ahora -= reloj.ahora % MIN; while (horaLP() !== hhmm || domingo()) avanzar(MIN); };
+  const consultas = () => club.consultas.filter((q) => q.fn === 'crm_saldos_del_dia').length;
+  const familia = (celular: string, tutor: string, primera: string, cursos: [string, string, number, boolean][], sucursal = 'suc-quilla') => ({
+    celular, tutor, branch_id: sucursal, sucursal: sucursal === 'suc-quilla' ? 'Quillacollo' : 'Cercado', primera_clase: primera,
+    saldo: cursos.reduce((t, k) => t + k[2], 0),
+    cursos: cursos.map(([estudiante, curso, saldo, hoy]) => ({ estudiante, numero: null, curso, dias: [1, 2, 3, 4, 5, 6], hora_inicio: primera, saldo, clase_hoy: hoy })),
+  });
+  club.saldos = [
+    familia('70000030', 'Marta Rojas Vda.', '09:30', [['Luis Rojas', 'Ajedrez', 100, true], ['Ana Rojas', 'Robótica', 50, false]]),
+    familia('70000031', 'Pedro Gil', '15:00', [['Tomás Gil', 'Ajedrez', 80, true]]),
+    familia('70000032', 'Eva Cruz', '08:00', [['Noa Cruz', 'Dibujo', 60.5, true]]),
+    familia('70000033', 'Raúl Soto', '15:00', [['Iris Soto', 'Inglés', 120, true]]),
+    familia('70000034', 'Lía Paz', '09:00', [['Bruno Paz', 'Ajedrez', 70, true]], 'suc-cercado'),
+  ];
+  olvidarSaldos();
+  hasta('06:59');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000032').length, 0, 'antes de su hora no sale');
+  avanzar(MIN); // 7:00
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  const aEva = a('59170000032');
+  assert.equal(aEva.length, 1, 'clase a las 8:00 → sale a las 7:00');
+  assert.match(aEva[0].texto, /^¡Hola Eva! 👋 Le saludamos de Club Infinity Chess \(Quillacollo\)\./);
+  assert.match(aEva[0].texto, /saldo pendiente de \*Bs 60\.50\*:\n• Noa — Dibujo: Bs 60\.50/);
+  assert.match(aEva[0].texto, /pasando por nuestras oficinas o el día de su clase \(hoy a las 8:00\)/);
+  assert.equal(aEva[0].linea, L1, 'sale del número de su sucursal');
+  hasta('07:59');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000030').length, 0);
+  avanzar(MIN); // 8:00
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  const aMarta = a('59170000030');
+  assert.equal(aMarta.length, 1, 'clase a las 9:30 → sale a las 8:00');
+  assert.equal(aMarta[0].texto, mensajeSaldo(club.saldos[0]));
+  assert.match(aMarta[0].texto, /saldo pendiente de \*Bs 150\*:\n• Luis — Ajedrez: Bs 100\n• Ana — Robótica: Bs 50\n/, 'con todo lo que debe la familia');
+  assert.match(aMarta[0].texto, /hoy a las 9:30/);
+  avanzar(5 * MIN);
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000030').length, 1, 'una sola vez al día');
+  assert.equal(a('59170000032').length, 1);
+  assert.equal(a('59170000034').length, 0, 'una sucursal sin número en el CRM no manda nada');
+  // Llega alguien cuya clase ya empezó: tarde, ya no se le manda.
+  club.saldos.push(familia('70000035', 'Iván Mendoza', '07:30', [['Gael Mendoza', 'Ajedrez', 40, true]]));
+  olvidarSaldos();
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000035').length, 0, 'si la clase ya empezó, no sale');
+  // Pedro paga a las 9:58; la lista que se pidió a las 9:55 todavía lo tiene, pero justo antes de mandar se vuelve a preguntar.
+  hasta('09:55');
+  await recordarSaldosClub(empresa, zona);
+  club.saldos = club.saldos.filter((f) => f.celular !== '70000031');
+  hasta('10:00');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000031').length, 0, 'si pagó antes de su hora, no le llega');
+  assert.equal(a('59170000033').length, 1, 'clase a las 15:00 → sale a las 10:00');
+  const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Recordatorio de saldo%' order by texto`)).rows.map((r: any) => r.texto);
+  assert.ok(notas.includes('Recordatorio de saldo pendiente (Bs 150, Luis, Ana) antes de su clase de las 9:30.'), JSON.stringify(notas));
+  const contacto = await uno(`select nombre from contactos where empresa_id = $1 and telefono = '59170000030'`, [empresa]);
+  assert.equal(contacto.nombre, 'Marta Rojas Vda.', 'queda como contacto');
+  assert.ok(consultas() <= 12, `pocas consultas al club (${consultas()})`);
+
+  // Al día siguiente (otro día de clase) se repite, hasta que pague.
+  avanzar(60 * MIN);
+  hasta('08:00');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000030').length, 2, 'cada día de clase, hasta que pague');
+  // Apagado (recordar_saldo = false): no manda nada.
+  await pg.query(`update siguelo_club_avisos set recordar_saldo = false where empresa_id = $1`, [empresa]);
+  avanzar(60 * MIN);
+  hasta('08:00');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000030').length, 2, 'apagado no manda');
+  await pg.query(`update siguelo_club_avisos set recordar_saldo = true where empresa_id = $1`, [empresa]);
+  // Sin el permiso «Consultas del CRM», no manda ni se rompe.
+  club.permisoCrm = false;
+  olvidarSaldos();
+  avanzar(60 * MIN);
+  hasta('08:00');
+  await recordarSaldosClub(empresa, zona);
+  await salida();
+  assert.equal(a('59170000030').length, 2, 'sin el permiso no manda');
+  club.permisoCrm = true;
+  paso('recordatorio de saldo: cada día de clase, hora y media antes de la primera clase (como tarde 10:00, no antes de 7:00), con lo que debe cada niño; una vez al día, hasta que pague; si paga antes de su hora no le llega; se apaga con recordar_saldo');
 }
 
 console.log(`\n${ok} pasos OK · inicios de sesión del vendedor: ${club.logins} · mensajes "enviados":`);
