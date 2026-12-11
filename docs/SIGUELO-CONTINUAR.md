@@ -504,17 +504,19 @@ npm test
   `crm_verificar_recibo`. Si está y no se anuló: venta ganada sin reserva y se le agradece. Si no está, se ve editado, está
   anulado o no se puede verificar: queda para revisar (nunca se rechaza solo); sin número legible se le pregunta la
   sucursal. Confirmar a mano un recibo no crea reserva. El mismo recibo (o el PDF que le mandamos) no cuenta dos veces.
-  4) **Comprobantes registrados directo en el sistema** (`club/avisos.ts`, sección 58): cada minuto, solo de 8:00 a
-  19:00 (zona de la empresa, `HORARIO_AVISOS`), se piden los nuevos (`crm_comprobantes_nuevos`: inscripciones, pagos de
+  4) **Comprobantes registrados directo en el sistema** (`club/avisos.ts`, sección 58): cada minuto, solo mientras
+  atiende el club (`atiendeElClub`: en `VACACIONES` —hoy hasta el 31/01/2027— de lunes a sábado 8–19; en clases,
+  lunes, miércoles y viernes 14–19 y sábado 9–12; las vacaciones de invierno hay que agregarlas), se piden los nuevos (`crm_comprobantes_nuevos`: inscripciones, pagos de
   mensualidad o saldo y ventas, de los últimos 4 días como mucho, desde `siguelo_club_avisos.desde` y con 15 min de
   margen) y al papá o mamá se le manda, desde el número de su sucursal (negocio con ese `club_sucursal_id`), el mensaje
   del club y el PDF; solo en una inscripción, además el link del grupo (el de la sucursal en el sistema o el del curso
-  del CRM). Lo registrado de 19:00 a 8:00 sale a las 8:00. El contacto pasa a la etapa ganada. Sin celular del tutor
+  del CRM). Lo registrado fuera de horario sale cuando el club vuelve a atender. El contacto pasa a la etapa ganada. Sin celular del tutor
   (p. ej. una venta a alguien de afuera) no se manda nada.
   `siguelo_club_enviados` evita mandar un comprobante dos veces (también entre esto y las reservas del CRM). Lo
   registrado antes de pegar la sección 58 no se manda.
   Una renovación ("Dar de alta / renovar" también emite comprobante de inscripción) recibe el comprobante sin repetir el
   link del grupo si ya se le mandó uno antes. Cuesta una consulta al club por minuto en horario (no usa la IA).
+- **Ponerse al día desde Claude:** herramientas `ver_al_dia` y `ponerse_al_dia` del conector (`claude/alDia.ts`), igual que el botón.
 - **Comentarios de anuncios (2026-12-11):** `meta.ts` también lee `/{página}/ads_posts` (las publicaciones de los
   anuncios no salen en el feed). Pide `pages_manage_ads` y `ads_management`: las cuentas conectadas antes deben volver a
   conectarse (y si la app usa una Configuración de Facebook Login para empresas, agregarle esos permisos).

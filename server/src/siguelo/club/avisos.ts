@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { MIN, enFranja } from '../horario.js';
+import { MIN, aMinutos, partes } from '../horario.js';
 import { registrar } from '../registro.js';
 import { cambiarEtapa } from '../motor.js';
 import { etapasDelEmbudo } from '../negocios.js';
@@ -9,16 +9,29 @@ import { comprobantesNuevos, type ComprobanteNuevo } from './consultas.js';
 import { generarPdf, mensajeWhatsapp } from './comprobantePdf.js';
 
 // Lo que registras directo en tu sistema del club (inscripciones, renovaciones, pagos de
-// mensualidad o saldo, y compras): cada minuto, de 8:00 a 19:00, el CRM pregunta por los
-// comprobantes nuevos y al papá o mamá le manda, desde el número de su sucursal, el
+// mensualidad o saldo, y compras): cada minuto, mientras atiende el club (atiendeElClub), el CRM
+// pregunta por los comprobantes nuevos y al papá o mamá le manda, desde el número de su sucursal, el
 // mensaje del club y el comprobante en PDF (al inscribirse por primera vez, también el
-// link del grupo). Lo registrado fuera de ese horario sale a las 8:00 del día siguiente.
+// link del grupo). Lo registrado fuera de ese horario sale cuando el club vuelve a atender.
 // Solo lo registrado desde que se activó (sección 58), nunca lo anterior. Cada
 // comprobante se manda una sola vez (siguelo_club_enviados), también si vino de una
 // reserva del CRM. Necesita el permiso «Consultas del CRM de WhatsApp» del vendedor.
 
 const CADA_MS = MIN;
-export const HORARIO_AVISOS = { desde: '08:00', hasta: '19:00' }; // cuando atiende el club
+
+// Cuándo atiende el club (y entonces cuándo se revisa cada minuto). Días: 0 domingo … 6 sábado.
+type Horario = Record<number, [string, string][]>;
+const EN_VACACIONES: Horario = { 1: [['08:00', '19:00']], 2: [['08:00', '19:00']], 3: [['08:00', '19:00']], 4: [['08:00', '19:00']], 5: [['08:00', '19:00']], 6: [['08:00', '19:00']] };
+const EN_CLASES: Horario = { 1: [['14:00', '19:00']], 3: [['14:00', '19:00']], 5: [['14:00', '19:00']], 6: [['09:00', '12:00']] };
+// Vacaciones (fechas de la zona del negocio, incluidas). Fuera de estas fechas va el horario de clases.
+export const VACACIONES: { desde: string; hasta: string }[] = [{ desde: '2026-11-01', hasta: '2027-01-31' }];
+
+export function atiendeElClub(ts: number, zona: string): boolean {
+  const p = partes(ts, zona);
+  const vacaciones = VACACIONES.some((v) => p.fecha >= v.desde && p.fecha <= v.hasta);
+  const dia = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  return ((vacaciones ? EN_VACACIONES : EN_CLASES)[dia] ?? []).some(([d, h]) => p.minutos >= aMinutos(d) && p.minutos < aMinutos(h));
+}
 const MARGEN_MS = 15 * MIN; // lo que sube tarde (sin Internet) igual se ve
 const ultima = new Map<string, number>();
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() || 0 : 0);
@@ -167,7 +180,7 @@ async function avisarUna(empresaId: string, c: ComprobanteNuevo): Promise<void> 
 
 let avisoError = 0;
 export async function avisarInscripcionesClub(empresaId: string, zona = 'America/La_Paz'): Promise<void> {
-  if (!enFranja(Date.now(), { zona, ...HORARIO_AVISOS })) return;
+  if (!atiendeElClub(Date.now(), zona)) return;
   if (Date.now() - (ultima.get(empresaId) ?? 0) < CADA_MS) return;
   ultima.set(empresaId, Date.now());
   const cfg = await configClub(empresaId);

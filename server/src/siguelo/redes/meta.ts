@@ -73,6 +73,8 @@ export function urlLogin(app: AppMeta, volver: string, estado: string): string {
   // Con "Facebook Login para empresas" se usa la configuración; si no, la lista de permisos.
   if (app.config_id) p.set('config_id', app.config_id);
   else p.set('scope', PERMISOS.join(','));
+  // Al volver a conectar, Facebook pide de nuevo los permisos que faltan (por ejemplo los de anuncios).
+  p.set('auth_type', 'rerequest');
   return `https://www.facebook.com/${VERSION}/dialog/oauth?${p}`;
 }
 

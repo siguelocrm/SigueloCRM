@@ -230,5 +230,15 @@ paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conec
   paso('también lee los comentarios de los anuncios (publicaciones que no salen en la página); sin el permiso, sigue con la página');
 }
 
+{
+  const { urlLogin } = await import(R + 'redes/meta.ts');
+  const u = new URL(urlLogin({ app_id: 'A1', app_secret: 'x' }, 'https://crm/volver', 'e1'));
+  assert.equal(u.searchParams.get('auth_type'), 'rerequest');
+  assert.match(u.searchParams.get('scope')!, /pages_manage_ads.*ads_management|ads_management.*pages_manage_ads/);
+  const conConfig = new URL(urlLogin({ app_id: 'A1', app_secret: 'x', config_id: 'C9' }, 'https://crm/volver', 'e1'));
+  assert.deepEqual([conConfig.searchParams.get('config_id'), conConfig.searchParams.get('scope')], ['C9', null]);
+}
+paso('al volver a conectar con Facebook pide de nuevo los permisos (también los de anuncios)');
+
 console.log(`\n${ok} pasos OK · respuestas publicadas: ${meta.respuestas.length}`);
 for (const r of meta.respuestas) console.log('  →', r.id, JSON.stringify(r.texto));

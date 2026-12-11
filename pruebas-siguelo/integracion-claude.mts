@@ -350,6 +350,24 @@ paso('pagos: ver los que hay que atender, confirmar (pide el curso), inscritos p
 }
 paso('reporte por número, respuestas rápidas (crear, editar, para qué negocio y cuándo) y prender/apagar el bot; nada para borrar');
 
+// ---------- 9b. Chats que quedaron sin respuesta ----------
+{
+  const { detenerAlDia } = await import(R + 'index.ts');
+  const al = await herramienta('ver_al_dia');
+  assert.ok(!al.error, al.texto);
+  const conPendientes = al.datos.numeros.filter((n: any) => n.sin_respuesta > 0);
+  console.log('   sin respuesta:', JSON.stringify(al.datos.numeros));
+  const r = await herramienta('ponerse_al_dia');
+  assert.ok(!r.error, r.texto);
+  if (conPendientes.length) assert.match(r.datos.resultado, /^Respondiendo \d+ chat/);
+  else assert.equal(r.datos.resultado, 'No hay chats esperando respuesta.');
+  const despues = await herramienta('ver_al_dia');
+  assert.equal(despues.datos.respondiendo.length, conPendientes.length, JSON.stringify(despues.datos));
+  detenerAlDia(empresa);
+  assert.ok((await herramienta('ponerse_al_dia', { numero: 'No existe' })).error);
+}
+paso('ve cuántos chats quedaron sin respuesta en cada número y hace que la IA los responda (todos los números)');
+
 // ---------- 10. Freno ----------
 const { dentroDelLimite } = await import(R + 'claude/claves.ts');
 let dentro = 0;

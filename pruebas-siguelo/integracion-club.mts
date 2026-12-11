@@ -370,10 +370,25 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
 
 // ---------- 8. Lo que registras directo en tu sistema: comprobante y link del grupo ----------
 {
-  const { avisarInscripcionesClub } = await import(R + 'club/avisos.ts');
-  // Solo trabaja de 8:00 a 19:00 (La Paz, UTC−4): el reloj va a las próximas 10:00.
-  const horaLP = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/La_Paz', hour: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora)));
-  const hastaLas = (h: number) => { while (horaLP() !== h) avanzar(30 * MIN); reloj.ahora -= reloj.ahora % (60 * MIN); };
+  const { avisarInscripcionesClub, atiendeElClub, VACACIONES } = await import(R + 'club/avisos.ts');
+  // Cuándo atiende el club (La Paz, UTC−4): en vacaciones de lunes a sábado de 8 a 19; en clases,
+  // lunes, miércoles y viernes de 14 a 19 y sábado de 9 a 12.
+  const lp = (f: string) => Date.parse(`${f}:00-04:00`);
+  const zona = 'America/La_Paz';
+  for (const [f, si] of [
+    ['2026-12-12T08:00', true], ['2026-12-12T18:59', true], ['2026-12-12T19:00', false], ['2026-12-12T07:59', false],
+    ['2026-12-13T10:00', false], // domingo
+    ['2027-01-30T10:00', true], // sábado, todavía vacaciones
+    ['2027-02-01T10:00', false], ['2027-02-01T14:00', true], ['2027-02-01T18:59', true], ['2027-02-01T19:00', false], // lunes de clases
+    ['2027-02-02T15:00', false], // martes
+    ['2027-02-03T14:30', true], ['2027-02-05T16:00', true], // miércoles y viernes
+    ['2027-02-06T09:00', true], ['2027-02-06T11:59', true], ['2027-02-06T12:00', false], ['2027-02-06T08:59', false], // sábado
+  ] as const) assert.equal(atiendeElClub(lp(f), zona), si, f);
+  // Para lo que sigue, como en vacaciones (de lunes a sábado de 8 a 19) sea la fecha que sea.
+  VACACIONES.splice(0, VACACIONES.length, { desde: '2000-01-01', hasta: '2999-12-31' });
+  const horaLP = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zona, hour: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora)));
+  const domingo = () => new Intl.DateTimeFormat('en-US', { timeZone: zona, weekday: 'short' }).format(new Date(reloj.ahora)) === 'Sun';
+  const hastaLas = (h: number) => { while (horaLP() !== h || domingo()) avanzar(30 * MIN); reloj.ahora -= reloj.ahora % (60 * MIN); };
   hastaLas(10);
   const consultasDe = () => club.consultas.filter((q) => q.fn === 'crm_comprobantes_nuevos').length;
   // Algo registrado ANTES de activarlo no se manda.
@@ -445,7 +460,7 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Pago registrado%' or texto like 'Compra registrada%' order by texto`)).rows.map((r: any) => r.texto);
   assert.equal(notas.length, 2, JSON.stringify(notas));
 
-  // Fuera del horario no consulta; lo registrado de noche sale a las 8:00 del día siguiente.
+  // Fuera del horario no consulta; lo registrado de noche sale a las 8:00 del día siguiente que atiende.
   hastaLas(19);
   const consultasAntes = consultasDe();
   club.nuevos.push(inscripcion('00000000-0000-4000-8000-000000000607', 'Q1-R000607', 'suc-quilla', { nombre: 'Rosa Mamani', celular: '70000025' }, 'Tito Mamani'));
@@ -461,7 +476,7 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   await salida();
   assert.equal(consultasDe(), consultasAntes + 1);
   assert.equal(a('59170000025').length, 3, 'lo de la noche le llega a las 8:00, con el link del grupo');
-  paso('lo que registras directo en tu sistema (inscripciones, pagos y compras): al papá o mamá le llega su comprobante en PDF (y al inscribirse, el link del grupo), desde el número de su sucursal, una sola vez, de 8:00 a 19:00');
+  paso('lo que registras directo en tu sistema (inscripciones, pagos y compras): al papá o mamá le llega su comprobante en PDF (y al inscribirse, el link del grupo), desde el número de su sucursal, una sola vez, solo mientras atiende el club (vacaciones: lunes a sábado 8–19; clases: lunes, miércoles y viernes 14–19 y sábado 9–12)');
 }
 
 // ---------- 9. Sin el permiso «Consultas del CRM», el CRM sigue como antes ----------
