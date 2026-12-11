@@ -504,6 +504,13 @@ npm test
   `crm_verificar_recibo`. Si está y no se anuló: venta ganada sin reserva y se le agradece. Si no está, se ve editado, está
   anulado o no se puede verificar: queda para revisar (nunca se rechaza solo); sin número legible se le pregunta la
   sucursal. Confirmar a mano un recibo no crea reserva. El mismo recibo (o el PDF que le mandamos) no cuenta dos veces.
+  4) **Inscripciones registradas directo en el sistema** (`club/avisos.ts`, sección 58): cada 3 min se piden las
+  nuevas (`crm_inscripciones_nuevas`, solo tipo inscripción, desde `siguelo_club_avisos.desde` y con 15 min de margen) y
+  al papá o mamá se le manda, desde el número de su sucursal (negocio con ese `club_sucursal_id`), el mensaje del club,
+  el PDF y el link del grupo (el de la sucursal en el sistema o el del curso del CRM); el contacto pasa a la etapa ganada.
+  `siguelo_club_enviados` evita mandar un comprobante dos veces (también entre esto y las reservas del CRM). Lo
+  registrado antes de pegar la sección 58 no se manda. Los comprobantes de mensualidades y ventas todavía no se mandan.
+  `ver_configuracion` (Claude) ahora muestra las cuentas de Redes sociales y lo que hizo la IA con sus comentarios.
 
 ### Pendientes conocidos e ideas
 - La IA no ve las fotos del cliente (salvo comprobantes en Pagos).

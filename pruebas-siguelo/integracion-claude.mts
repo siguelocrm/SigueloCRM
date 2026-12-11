@@ -215,6 +215,13 @@ assert.ok(!conf.error, conf.texto);
 assert.match(conf.texto, /SEGUIMIENTO:/);
 assert.match(conf.texto, /CONTACTOS EN CADA ETAPA:/);
 assert.match(conf.texto, /mueve de etapa según la conversación NO/);
+assert.match(conf.texto, /REDES SOCIALES \(comentarios de Facebook e Instagram\):\n\(ninguna cuenta conectada: la IA no responde comentarios\)/);
+{
+  const cta = (await pg.query<any>(`insert into siguelo_redes_cuentas (empresa_id, red, externo_id, nombre, activo, negativos) values ($1, 'facebook', 'pg-prueba', 'Página Ficticia', true, 'ocultar') returning id`, [empresa])).rows[0].id;
+  await pg.query(`insert into siguelo_redes_comentarios (empresa_id, cuenta_id, externo_id, texto, accion) values ($1, $2, 'c1', 'Precio?', 'respondido'), ($1, $2, 'c2', 'spam', 'oculto')`, [empresa, cta]);
+  assert.match((await herramienta('ver_configuracion')).texto, /- Facebook "Página Ficticia": activa; la IA responde comentarios: sí; negativos: ocultar; negocio: ninguno; última revisión: nunca; comentarios en 7 días: 2 \((respondido 1, oculto 1|oculto 1, respondido 1)\)/);
+  await pg.query(`update siguelo_redes_cuentas set activo = false where id = $1`, [cta]);
+}
 const accionesConf = [
   { tipo: 'seguimiento', stop: { activo: true, palabras: ['stop', 'baja'], respuesta: 'Listo, no te escribimos más 🙏' } },
   { tipo: 'ia', acciones: { mover_etapa: true, no_quiere_mas: true } },
