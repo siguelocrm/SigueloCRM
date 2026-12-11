@@ -8,7 +8,8 @@ import { recortarTexto } from './textos.js';
 // - "frase": el mensaje trae una de tus frases del anuncio (el mensaje que el anuncio deja escrito). Sirve
 //   cuando WhatsApp no manda el dato y para TikTok (que nunca lo manda).
 
-export const REDES = ['Facebook Ads', 'Instagram Ads', 'TikTok Ads'] as const;
+// 'QR / banner': un QR impreso (banner, volante, desfile) que abre WhatsApp con un mensaje ya escrito.
+export const REDES = ['Facebook Ads', 'Instagram Ads', 'TikTok Ads', 'QR / banner'] as const;
 export type Red = (typeof REDES)[number];
 export type Frase = { texto: string; red: Red };
 export type DatoAnuncio = { red: Red; anuncio: string | null; anuncio_id: string | null };
@@ -147,7 +148,8 @@ async function anotar(a: Anotar): Promise<boolean> {
     telefono: a.telefono,
     red,
     como: a.dato ? 'anuncio' : 'frase',
-    anuncio: a.dato?.anuncio ?? null,
+    // En un QR, la frase dice de cuál banner vino (así se ve en "los que más chats trajeron").
+    anuncio: a.dato?.anuncio ?? (a.frase?.red === 'QR / banner' ? a.frase.texto : null),
     anuncio_id: a.dato?.anuncio_id ?? null,
     texto: a.texto ? recortarTexto(a.texto, 300) : null,
     creado_en: cuando,

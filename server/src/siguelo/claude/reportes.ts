@@ -21,7 +21,7 @@ export const HERRAMIENTAS_REPORTES: Herramienta[] = [
     name: 'ver_reporte',
     title: 'Ver cómo va el negocio',
     description:
-      'Un resumen de un período (por defecto, los últimos 7 días): por cada número, chats nuevos, cuántos llegaron por anuncios (Facebook, Instagram, TikTok), mensajes de seguimiento, respuestas de la IA y mensajes de masivos que salieron; y en general: contactos nuevos, ventas ganadas y perdidas (con monto), pagos por QR por curso y consultas a la IA; y los anuncios que más chats trajeron. Para ver cuántos hay en cada etapa, usa ver_configuracion.',
+      'Un resumen de un período (por defecto, los últimos 7 días): por cada número, chats nuevos, cuántos llegaron por anuncios (Facebook, Instagram, TikTok) o por un QR impreso ("QR / banner": banner, volante, desfile), mensajes de seguimiento, respuestas de la IA y mensajes de masivos que salieron; y en general: contactos nuevos, ventas ganadas y perdidas (con monto), pagos por QR por curso y consultas a la IA; y los anuncios y QR que más chats trajeron. Para ver cuántos hay en cada etapa, usa ver_configuracion.',
     inputSchema: {
       type: 'object',
       properties: {

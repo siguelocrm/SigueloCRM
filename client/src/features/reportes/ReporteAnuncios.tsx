@@ -8,7 +8,7 @@ import { claseCampo, estiloCampo } from '../seguimiento/estilos';
 // Reportes → Anuncios: cuántos clientes llegaron por anuncios a cada número (Facebook, Instagram, TikTok),
 // y tus frases del anuncio (el mensaje que el anuncio deja escrito) para reconocerlos.
 
-const REDES = ['Facebook Ads', 'Instagram Ads', 'TikTok Ads'] as const;
+const REDES = ['Facebook Ads', 'Instagram Ads', 'TikTok Ads', 'QR / banner'] as const;
 type Frase = { texto: string; red: (typeof REDES)[number] };
 type Numero = { linea_id: string; numero: string; chats_nuevos: number; de_anuncios: number; por_red: Record<string, number>; ganados: number };
 type Reporte = { total: number; por_red: Record<string, number>; numeros: Numero[]; anuncios: { anuncio: string; red: string; chats: number }[]; frases: Frase[]; comunes?: string[] };
@@ -84,7 +84,7 @@ export default function ReporteAnuncios() {
       {datos && (
         <div className="rounded-2xl overflow-hidden" style={tarjeta}>
           <div className="px-5 py-4 flex flex-wrap items-baseline gap-x-3 gap-y-1" style={{ borderBottom: `1px solid ${BORDE}` }}>
-            <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Clientes que llegaron por anuncios</span>
+            <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Clientes que llegaron por anuncios y QR</span>
             <span className="text-[12.5px]" style={{ color: TEXTO_TERCIARIO }}>
               {datos.total} de {totalNuevos} chats nuevos ({pct(datos.total, totalNuevos)})
               {Object.entries(datos.por_red).map(([r, n]) => ` · ${r}: ${n}`).join('')}
@@ -96,7 +96,7 @@ export default function ReporteAnuncios() {
                 <tr className="text-[11px] font-bold tracking-wide uppercase" style={{ color: TEXTO_TERCIARIO, borderBottom: `1px solid ${BORDE}` }}>
                   <th className="text-left px-5 py-2.5">Número</th>
                   <th className="text-right px-3 py-2.5">Chats nuevos</th>
-                  <th className="text-right px-3 py-2.5">De anuncios</th>
+                  <th className="text-right px-3 py-2.5">De anuncios y QR</th>
                   {redes.map((r) => <th key={r} className="text-right px-3 py-2.5 whitespace-nowrap">{r.replace(' Ads', '')}</th>)}
                   <th className="text-right px-5 py-2.5">Compraron</th>
                 </tr>
@@ -122,7 +122,7 @@ export default function ReporteAnuncios() {
 
       {datos && datos.anuncios.length > 0 && (
         <div className="rounded-2xl p-5 flex flex-col gap-3" style={tarjeta}>
-          <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Anuncios que más chats trajeron</span>
+          <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Anuncios y QR que más chats trajeron</span>
           {datos.anuncios.map((a) => (
             <div key={`${a.red}|${a.anuncio}`} className="flex items-baseline gap-2">
               <span className="flex-1 min-w-0 truncate text-[13px]" style={{ color: 'var(--fg)' }}>{a.anuncio}</span>
@@ -136,10 +136,10 @@ export default function ReporteAnuncios() {
       <div className="rounded-2xl p-5 flex flex-col gap-3" style={tarjeta}>
         <div className="flex items-center gap-2">
           <Megaphone size={16} style={{ color: 'var(--accent)' }} />
-          <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Frases de tus anuncios</span>
+          <span className="text-[15px] font-bold tracking-tight" style={{ color: TEXTO_PRIMARIO }}>Frases de tus anuncios y QR</span>
         </div>
         <p className="text-[12.5px] leading-relaxed" style={{ color: TEXTO_SECUNDARIO }}>
-          Los anuncios de Facebook e Instagram que abren WhatsApp casi siempre se reconocen solos. Para no perder ninguno (y para TikTok, que no lo avisa), pon aquí el mensaje que tu anuncio deja escrito al cliente. Usa una frase que la gente no escriba por su cuenta, por ejemplo <b>"Hola, vi su anuncio y quiero información"</b>: con "Hola, quiero información" también contarían clientes que no vienen del anuncio. Una frase solo cuenta si es el primer mensaje del chat.
+          Los anuncios de Facebook e Instagram que abren WhatsApp casi siempre se reconocen solos. Para no perder ninguno (y para TikTok, que no lo avisa), pon aquí el mensaje que tu anuncio deja escrito al cliente. Usa una frase que la gente no escriba por su cuenta, por ejemplo <b>"Hola, vi su anuncio y quiero información"</b>: con "Hola, quiero información" también contarían clientes que no vienen del anuncio. Una frase solo cuenta si es el primer mensaje del chat. Para un <b>QR impreso</b> (banner, volante, desfile) que abre WhatsApp con un mensaje ya escrito, pon ese mensaje y elige <b>QR / banner</b>.
         </p>
         {!!datos?.comunes?.length && (
           <p className="text-[12px] leading-relaxed" style={{ color: TEXTO_TERCIARIO }}>

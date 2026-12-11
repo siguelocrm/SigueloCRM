@@ -123,4 +123,22 @@ paso('con tus frases del anuncio cuentan los nuevos (también TikTok) y los chat
   paso('los textos que deja escrito un anuncio ("Quiero más información") cuentan siempre, solo si inician el chat');
 }
 
+// 7. Un QR impreso (banner del desfile): cuenta aparte como "QR / banner" y se ve qué banner fue.
+{
+  const desfile = { texto: 'Me interesan los cursos para niños en Quillacollo', red: 'QR / banner' as const };
+  assert.deepEqual(limpiarFrases([desfile]), [desfile], 'se guarda como QR / banner');
+  await pg.query(`update siguelo_anuncio_ajustes set frases = $2 where empresa_id = $1`, [empresa, JSON.stringify([...frases, desfile])]);
+  olvidarFrases();
+  const texto = 'Me interesan los cursos para niños en Quillacollo';
+  const cvQ = await chat(L1, '59170000010', texto);
+  assert.equal(await revisarAnuncio({ lineaId: L1, conversacionId: cvQ, telefono: '59170000010', texto, msg: { message: { conversation: texto } } }), true);
+  const f = (await filas(cvQ))[0];
+  assert.deepEqual([f.red, f.como, f.anuncio], ['QR / banner', 'frase', texto]);
+  assert.equal((await uno(`select origen from contactos where telefono = '59170000010'`)).origen, 'QR / banner');
+  const r = await reporteAnuncios(empresa, [{ id: L1, nombre: 'Quillacollo' }], new Date(Date.now() - 86_400_000).toISOString(), new Date(Date.now() + 60_000).toISOString());
+  assert.equal(r.numeros[0].por_red['QR / banner'], 1);
+  assert.ok(r.anuncios.some((a) => a.anuncio === texto && a.red === 'QR / banner' && a.chats === 1), JSON.stringify(r.anuncios));
+  paso('un QR impreso (banner del desfile) cuenta aparte como "QR / banner", con el mensaje del banner');
+}
+
 console.log(`\n${ok} pasos OK`);
