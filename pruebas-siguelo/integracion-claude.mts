@@ -352,21 +352,22 @@ paso('reporte por número, respuestas rápidas (crear, editar, para qué negocio
 
 // ---------- 9b. Chats que quedaron sin respuesta ----------
 {
-  const { detenerAlDia } = await import(R + 'index.ts');
-  const al = await herramienta('ver_al_dia');
+  const { detenerAlDia, progresoAlDia } = await import(R + 'index.ts');
+  const al = await herramienta('ver_al_dia', { contar: true });
   assert.ok(!al.error, al.texto);
   const conPendientes = al.datos.numeros.filter((n: any) => n.sin_respuesta > 0);
-  console.log('   sin respuesta:', JSON.stringify(al.datos.numeros));
+  assert.ok(conPendientes.length, JSON.stringify(al.datos));
+  assert.equal((await herramienta('ver_al_dia')).datos.numeros[0].sin_respuesta, undefined, 'sin "contar" responde al instante, sin contar');
   const r = await herramienta('ponerse_al_dia');
   assert.ok(!r.error, r.texto);
-  if (conPendientes.length) assert.match(r.datos.resultado, /^Respondiendo \d+ chat/);
-  else assert.equal(r.datos.resultado, 'No hay chats esperando respuesta.');
+  assert.match(r.datos.resultado, /^Empezó en todos los números/);
+  for (let i = 0; i < 50 && !progresoAlDia(empresa).length; i++) await new Promise((x) => setTimeout(x, 20));
   const despues = await herramienta('ver_al_dia');
   assert.equal(despues.datos.respondiendo.length, conPendientes.length, JSON.stringify(despues.datos));
   detenerAlDia(empresa);
   assert.ok((await herramienta('ponerse_al_dia', { numero: 'No existe' })).error);
 }
-paso('ve cuántos chats quedaron sin respuesta en cada número y hace que la IA los responda (todos los números)');
+paso('ve cuántos chats quedaron sin respuesta en cada número y hace que la IA los responda (todos los números, empieza al instante)');
 
 // ---------- 10. Freno ----------
 const { dentroDelLimite } = await import(R + 'claude/claves.ts');
