@@ -215,6 +215,13 @@ assert.ok(!conf.error, conf.texto);
 assert.match(conf.texto, /SEGUIMIENTO:/);
 assert.match(conf.texto, /CONTACTOS EN CADA ETAPA:/);
 assert.match(conf.texto, /mueve de etapa según la conversación NO/);
+assert.match(conf.texto, /REDES SOCIALES \(comentarios de Facebook e Instagram\):\n\(ninguna cuenta conectada: la IA no responde comentarios\)/);
+{
+  const cta = (await pg.query<any>(`insert into siguelo_redes_cuentas (empresa_id, red, externo_id, nombre, activo, negativos) values ($1, 'facebook', 'pg-prueba', 'Página Ficticia', true, 'ocultar') returning id`, [empresa])).rows[0].id;
+  await pg.query(`insert into siguelo_redes_comentarios (empresa_id, cuenta_id, externo_id, texto, accion) values ($1, $2, 'c1', 'Precio?', 'respondido'), ($1, $2, 'c2', 'spam', 'oculto')`, [empresa, cta]);
+  assert.match((await herramienta('ver_configuracion')).texto, /- Facebook "Página Ficticia": activa; la IA responde comentarios: sí; negativos: ocultar; negocio: ninguno; última revisión: nunca; comentarios en 7 días: 2 \((respondido 1, oculto 1|oculto 1, respondido 1)\)/);
+  await pg.query(`update siguelo_redes_cuentas set activo = false where id = $1`, [cta]);
+}
 const accionesConf = [
   { tipo: 'seguimiento', stop: { activo: true, palabras: ['stop', 'baja'], respuesta: 'Listo, no te escribimos más 🙏' } },
   { tipo: 'ia', acciones: { mover_etapa: true, no_quiere_mas: true } },
@@ -342,6 +349,25 @@ paso('pagos: ver los que hay que atender, confirmar (pide el curso), inscritos p
   assert.ok(!nombres.some((n: string) => /borrar|eliminar/.test(n)), 'no hay herramientas para borrar');
 }
 paso('reporte por número, respuestas rápidas (crear, editar, para qué negocio y cuándo) y prender/apagar el bot; nada para borrar');
+
+// ---------- 9b. Chats que quedaron sin respuesta ----------
+{
+  const { detenerAlDia, progresoAlDia } = await import(R + 'index.ts');
+  const al = await herramienta('ver_al_dia', { contar: true });
+  assert.ok(!al.error, al.texto);
+  const conPendientes = al.datos.numeros.filter((n: any) => n.sin_respuesta > 0);
+  assert.ok(conPendientes.length, JSON.stringify(al.datos));
+  assert.equal((await herramienta('ver_al_dia')).datos.numeros[0].sin_respuesta, undefined, 'sin "contar" responde al instante, sin contar');
+  const r = await herramienta('ponerse_al_dia');
+  assert.ok(!r.error, r.texto);
+  assert.match(r.datos.resultado, /^Empezó en todos los números/);
+  for (let i = 0; i < 50 && !progresoAlDia(empresa).length; i++) await new Promise((x) => setTimeout(x, 20));
+  const despues = await herramienta('ver_al_dia');
+  assert.equal(despues.datos.respondiendo.length, conPendientes.length, JSON.stringify(despues.datos));
+  detenerAlDia(empresa);
+  assert.ok((await herramienta('ponerse_al_dia', { numero: 'No existe' })).error);
+}
+paso('ve cuántos chats quedaron sin respuesta en cada número y hace que la IA los responda (todos los números, empieza al instante)');
 
 // ---------- 10. Freno ----------
 const { dentroDelLimite } = await import(R + 'claude/claves.ts');

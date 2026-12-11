@@ -11,6 +11,7 @@ import { PROMPT_COMPROBANTE, controlar, elegirCurso, formatoMonto, transaccionNo
 import { configClub, gruposClub, lleno, rpcVendedor, subirFoto, tarifasClub, textoHorario, vendedorYo, type ConfigClub } from '../club/club.js';
 import { celularDeChat, comprobantesPorCelular, verificarRecibo, type ReciboClub } from '../club/consultas.js';
 import { generarPdf, mensajeWhatsapp } from '../club/comprobantePdf.js';
+import { apartarComprobante, subirPdf, telefonoDeCelular } from '../club/avisos.js';
 import { armarReserva, faltanClub, mezclarDatosClub } from './reserva.js';
 import { configAula, gruposAula, inscribirEnAula, planesAula, textoPlan, type PlanAula } from '../aula/aula.js';
 import { DOMINIO_USUARIOS, ventaPorPago } from '../agencia/agencia.js';
@@ -940,17 +941,6 @@ async function revisarReservas(x: Vuelta): Promise<void> {
 const BUSCAR_COMPROBANTE_MS = 24 * HORA;
 const ultimaBusqueda = new Map<string, number>();
 
-async function subirPdf(empresaId: string, numero: string, datos: Buffer): Promise<string | null> {
-  // Nombre imposible de adivinar: el PDF tiene datos de la familia.
-  const ruta = `comprobantes/${empresaId}/${randomUUID()}/Comprobante-${numero.replace(/[^A-Za-z0-9-]/g, '')}.pdf`;
-  const { error } = await db.storage.from('media').upload(ruta, datos, { contentType: 'application/pdf' });
-  if (error) {
-    console.error('Club: no se pudo subir el PDF del comprobante:', error.message);
-    return null;
-  }
-  return db.storage.from('media').getPublicUrl(ruta).data.publicUrl;
-}
-
 // true si ya no hay que seguir buscando (se mandó, o no hay permiso).
 async function mandarComprobanteClub(x: Vuelta, pago: PagoRow, cfg: ConfigClub): Promise<boolean> {
   if (!pago.club || pago.club.comprobante_listo) return true;
@@ -960,12 +950,23 @@ async function mandarComprobanteClub(x: Vuelta, pago: PagoRow, cfg: ConfigClub):
   if (!r) return true;
   const yaMandados = new Set(pago.club.comprobantes ?? []);
   const anulados = new Set(r.anulados || []);
-  const nuevos = (r.comprobantes || []).filter((c) => !yaMandados.has(c.id) && c.contenido?.lineas).reverse();
-  if (!nuevos.length) return false;
+  const candidatos = (r.comprobantes || []).filter((c) => !yaMandados.has(c.id) && c.contenido?.lineas).reverse();
+  if (!candidatos.length) return false;
+  // Uno que ya se mandó (por ejemplo, al verlo como inscripción nueva del sistema) no se repite.
+  const nuevos: typeof candidatos = [];
+  for (const c of candidatos.slice(0, 3)) if (await apartarComprobante(x.c.ia.empresa_id, c, telefonoDeCelular(celular), 'reserva')) nuevos.push(c);
+  if (!nuevos.length) {
+    await actualizar(pago, { club: { ...pago.club, comprobantes: [...yaMandados, ...candidatos.map((c) => c.id)], comprobante_listo: true } });
+    return true;
+  }
   const mensajes: MensajePago[] = [];
-  for (const c of nuevos.slice(0, 3)) {
+  for (const c of nuevos) {
     const url = await subirPdf(x.c.ia.empresa_id, c.numero, await generarPdf(c.contenido, anulados));
-    if (!url) return false;
+    if (!url) {
+      // Se suelta para volver a intentarlo en la próxima búsqueda.
+      for (const n of nuevos) await db.from('siguelo_club_enviados').delete().eq('empresa_id', x.c.ia.empresa_id).eq('comprobante_id', n.id);
+      return false;
+    }
     mensajes.push({ tipo: 'comprobante', texto: mensajeWhatsapp(c.contenido) }, { tipo: 'comprobante', texto: `Comprobante ${c.numero}.pdf`, pdf: url });
   }
   await mandar(x, pago, mensajes);

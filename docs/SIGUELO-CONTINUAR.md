@@ -85,7 +85,7 @@ Entra a http://localhost:5173. Los envíos automáticos los hace el **servidor**
     lo inscribe con su pago y le manda el link, su usuario y su contraseña temporal.
 12. **Grupo de padres** (Administrar → Negocios → la ficha de la sucursal → Grupos de WhatsApp): agrega el grupo de padres
     con su link y marca **"Grupo de padres"** y las sucursales del club de esas familias (por ejemplo Quillacollo y
-    Quillacollo Vacaciones). Antes: pega la **sección 58** de `database/siguelo.sql`; en tu sistema del club marca
+    Quillacollo Vacaciones). Antes: pega la **sección 59** de `database/siguelo.sql`; en tu sistema del club marca
     **"Consultas del CRM"** en el vendedor del CRM (con esas sucursales), y haz **administrador del grupo** al número de
     ese negocio. Cada día a las 18:30 el CRM revisa las inscripciones nuevas: pasa a «Venta ganada» a quien ya tenía chat,
     lo añade al grupo o, si WhatsApp no deja, le manda el link una sola vez, y te manda un resumen (quién entró, a quién
@@ -511,8 +511,25 @@ npm test
   `crm_verificar_recibo`. Si está y no se anuló: venta ganada sin reserva y se le agradece. Si no está, se ve editado, está
   anulado o no se puede verificar: queda para revisar (nunca se rechaza solo); sin número legible se le pregunta la
   sucursal. Confirmar a mano un recibo no crea reserva. El mismo recibo (o el PDF que le mandamos) no cuenta dos veces.
+  4) **Comprobantes registrados directo en el sistema** (`club/avisos.ts`, sección 58): cada minuto, solo mientras
+  atiende el club (`atiendeElClub`: en `VACACIONES` —hoy hasta el 31/01/2027— de lunes a sábado 8–19; en clases,
+  lunes, miércoles y viernes 14–19 y sábado 9–12; las vacaciones de invierno hay que agregarlas), se piden los nuevos (`crm_comprobantes_nuevos`: inscripciones, pagos de
+  mensualidad o saldo y ventas, de los últimos 4 días como mucho, desde `siguelo_club_avisos.desde` y con 15 min de
+  margen) y al papá o mamá se le manda, desde el número de su sucursal (negocio con ese `club_sucursal_id`), el mensaje
+  del club y el PDF; solo en una inscripción, además el link del grupo (el de la sucursal en el sistema o el del curso
+  del CRM). Lo registrado fuera de horario sale cuando el club vuelve a atender. El contacto pasa a la etapa ganada. Sin celular del tutor
+  (p. ej. una venta a alguien de afuera) no se manda nada.
+  `siguelo_club_enviados` evita mandar un comprobante dos veces (también entre esto y las reservas del CRM). Lo
+  registrado antes de pegar la sección 58 no se manda.
+  Una renovación ("Dar de alta / renovar" también emite comprobante de inscripción) recibe el comprobante sin repetir el
+  link del grupo si ya se le mandó uno antes. Cuesta una consulta al club por minuto en horario (no usa la IA).
+- **Ponerse al día desde Claude:** herramientas `ver_al_dia` y `ponerse_al_dia` del conector (`claude/alDia.ts`), igual que el botón.
+- **Comentarios de anuncios (2026-12-11):** `meta.ts` también lee `/{página}/ads_posts` (las publicaciones de los
+  anuncios no salen en el feed). Pide `pages_manage_ads` y `ads_management`: las cuentas conectadas antes deben volver a
+  conectarse (y si la app usa una Configuración de Facebook Login para empresas, agregarle esos permisos).
+  `ver_configuracion` (Claude) ahora muestra las cuentas de Redes sociales y lo que hizo la IA con sus comentarios.
 
-- **Grupo de padres (`club/grupoPadres.ts`, sección 58):** cada 5 min revisa si ya son las 18:30 (zona de Ajustes) y si hoy
+- **Grupo de padres (`club/grupoPadres.ts`, sección 59):** cada 5 min revisa si ya son las 18:30 (zona de Ajustes) y si hoy
   no se hizo. Pide `crm_familias_nuevas(p_desde)` al club (migración 20261212000000 del sistema; la primera vez sin fecha =
   todas las vigentes; después desde el `corte` anterior menos 1 hora). Por cada grupo marcado `padres` de un negocio, con
   las familias de sus `sucursales_club`: `groupGetInviteInfo` + `groupMetadata` (¿está?, ¿somos admin?), venta ganada

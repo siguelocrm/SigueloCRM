@@ -115,6 +115,16 @@ async function infoGrupo(sock: SockGrupos, codigo: string, nombre: string): Prom
 
 // ¿Este número ya le mandó el link de ese grupo a esa persona en la última semana? (por ejemplo, con un masivo)
 async function yaRecibioLink(lineaId: string, telefono: string, codigo: string): Promise<boolean> {
+  // ¿Ya va en camino? (p. ej. el comprobante del club con el link del grupo, aún en la cola de salida).
+  const { data: enCola } = await db
+    .from('siguelo_ia_salida')
+    .select('id')
+    .eq('telefono', telefono)
+    .in('estado', ['pendiente', 'enviando', 'enviado'])
+    .ilike('contenido', `%${codigo}%`)
+    .gte('creado_en', new Date(Date.now() - LINK_NO_REPETIR_MS).toISOString())
+    .limit(1);
+  if (enCola?.length) return true;
   const { data: chats } = await db.from('conversaciones').select('id').eq('linea_id', lineaId).eq('contacto_telefono', telefono).limit(5);
   const ids = (chats || []).map((c) => c.id);
   if (!ids.length) return false;

@@ -2507,7 +2507,33 @@ update siguelo_negocios
 set secretarias = jsonb_build_array(jsonb_build_object('nombre', coalesce(secretaria_nombre, ''), 'telefono', secretaria_telefono))
 where secretaria_telefono is not null and secretarias = '[]'::jsonb;
 
--- ---------- 58. Grupo de padres: familias nuevas del club, cada día ----------
+-- ---------- 58. Inscripciones del sistema del club: comprobante y link del grupo ----------
+-- Cuando registras a un niño en tu sistema del club, el CRM le manda al papá o mamá su
+-- comprobante (PDF) y el link del grupo de su sucursal. Aquí queda cada comprobante ya
+-- mandado (para no mandarlo dos veces) y desde cuándo mira. Sin políticas: solo el servidor.
+create table if not exists siguelo_club_enviados (
+  empresa_id uuid not null references empresas (id) on delete cascade,
+  comprobante_id uuid not null,
+  numero text not null,
+  telefono text,
+  origen text not null default 'registro',  -- 'registro' (lo registraste en el sistema) o 'reserva' (vino del CRM)
+  creado_en timestamptz not null default now(),
+  primary key (empresa_id, comprobante_id)
+);
+alter table siguelo_club_enviados enable row level security;
+
+create table if not exists siguelo_club_avisos (
+  empresa_id uuid primary key references empresas (id) on delete cascade,
+  activo boolean not null default true,
+  desde timestamptz not null default now(),  -- registrados en el sistema desde aquí (nunca lo anterior)
+  revisado_en timestamptz,
+  actualizado_en timestamptz not null default now()
+);
+alter table siguelo_club_avisos enable row level security;
+
+notify pgrst, 'reload schema';
+
+-- ---------- 59. Grupo de padres: familias nuevas del club, cada día ----------
 -- En la ficha del negocio, un grupo marcado como «grupo de padres»: cada día (18:30) el servidor
 -- pregunta a tu sistema del club qué familias se inscribieron, las pasa a «Venta ganada», las
 -- añade al grupo (o, si WhatsApp no deja, les manda el link) y te manda un resumen.

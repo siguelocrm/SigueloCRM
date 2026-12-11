@@ -13,6 +13,7 @@ import { HERRAMIENTAS_CONTACTOS } from './contactos.js';
 import { HERRAMIENTAS_PAGOS } from './pagos.js';
 import { HERRAMIENTAS_REPORTES } from './reportes.js';
 import { HERRAMIENTAS_RESPUESTAS } from './respuestas.js';
+import { HERRAMIENTAS_AL_DIA } from './alDia.js';
 import { ErrorParaClaude, falla, idsDe, lineaDe, lineasQueVe, lista, llamar, NUMERO, texto, type Args, type Ctx, type Herramienta } from './comun.js';
 
 export const MAX_PENDIENTES_LEIDOS = 500;
@@ -436,7 +437,7 @@ const PROPIAS: Herramienta[] = [
   },
 ];
 
-const HERRAMIENTAS: Herramienta[] = [...PROPIAS, ...HERRAMIENTAS_CONTACTOS, ...HERRAMIENTAS_PAGOS, ...HERRAMIENTAS_REPORTES, ...HERRAMIENTAS_RESPUESTAS];
+const HERRAMIENTAS: Herramienta[] = [...PROPIAS, ...HERRAMIENTAS_CONTACTOS, ...HERRAMIENTAS_PAGOS, ...HERRAMIENTAS_REPORTES, ...HERRAMIENTAS_RESPUESTAS, ...HERRAMIENTAS_AL_DIA];
 
 // ---------- Protocolo (MCP por HTTP, sin sesión) ----------
 
@@ -449,6 +450,7 @@ const INSTRUCCIONES = `SígueloCRM: el CRM de WhatsApp del negocio (números, ch
 - Clientes: buscar_contacto, ver_chat, cambiar_etapa, agregar_nota, ia_para_cliente. mandar_mensaje le escribe YA a una persona: muestra antes el texto y espera el sí.
 - Pagos: ver_pagos, revisar_pago (confirmar o rechazar solo cuando el usuario lo diga), ver_cursos, ver_inscritos, revisar_inscritos.
 - Números del negocio: ver_reporte. Respuestas rápidas y bot: ver_respuestas_rapidas, guardar_respuesta_rapida, ver_bot, cambiar_bot.
+- Chats que quedaron sin respuesta: ver_al_dia y ponerse_al_dia (la IA los responde despacio).
 - No se borra nada desde aquí: para borrar algo, el usuario lo hace en el CRM.`;
 
 const respuesta = (id: unknown, result: unknown) => ({ jsonrpc: '2.0', id, result });

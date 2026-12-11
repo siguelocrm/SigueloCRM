@@ -192,6 +192,23 @@ const resumenAviso = async () => (await filas(`select contenido, telefono from s
   paso('si el número no es administrador, manda el link y te dice qué hacer');
 }
 
+// ---------- 5b. Si el comprobante del club ya lleva el link (aún en la cola), no se lo repite ----------
+{
+  reloj.ahora += DIA;
+  linea.grupos[GRUPO][0].admin = null;
+  club.familias = [familia('70000010', 'Juana Ficticia')];
+  await pg.query(
+    `insert into siguelo_ia_salida (empresa_id, linea_id, telefono, origen, referencia, tipo, contenido, estado, aprobado, vence)
+     values ($1, $2, '59170000010', 'pago', 'inscripcion_club', 'texto', $3, 'pendiente', true, now())`,
+    [empresa, L1, `Y aquí está el grupo de WhatsApp de nuestra sucursal 👇\n${LINK}`],
+  );
+  const [res] = (await revisarGruposEmpresa(empresa))!;
+  assert.equal(enviados.filter((e: any) => e.jid.startsWith('59170000010')).length, 0, 'no le llega el link dos veces');
+  assert.deepEqual(res.links.map((x: any) => x.telefono), []);
+  linea.grupos[GRUPO][0].admin = 'admin';
+  paso('si el comprobante del club ya le lleva el link, no se lo repite');
+}
+
 // ---------- 6. Sin el permiso «Consultas del CRM» te dice cómo darlo ----------
 {
   reloj.ahora += DIA;

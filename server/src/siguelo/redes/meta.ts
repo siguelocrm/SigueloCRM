@@ -22,6 +22,9 @@ export const PERMISOS = [
   'business_management',
   'instagram_basic',
   'instagram_manage_comments',
+  // Para leer los comentarios de los anuncios (publicaciones que no salen en la página).
+  'pages_manage_ads',
+  'ads_management',
 ];
 
 export class ErrorMeta extends Error {
@@ -70,6 +73,8 @@ export function urlLogin(app: AppMeta, volver: string, estado: string): string {
   // Con "Facebook Login para empresas" se usa la configuración; si no, la lista de permisos.
   if (app.config_id) p.set('config_id', app.config_id);
   else p.set('scope', PERMISOS.join(','));
+  // Al volver a conectar, Facebook pide de nuevo los permisos que faltan (por ejemplo los de anuncios).
+  p.set('auth_type', 'rerequest');
   return `https://www.facebook.com/${VERSION}/dialog/oauth?${p}`;
 }
 
@@ -112,18 +117,33 @@ export type ComentarioMeta = {
   respuesta_a: string | null; // si responde a otro comentario
 };
 
-// Los comentarios de las últimas publicaciones (los más nuevos primero).
+const avisados = new Map<string, number>();
+// Por qué no se pudieron leer los anuncios de una página la última vez (se muestra en la cuenta).
+const sinAnuncios = new Map<string, string>();
+export const problemaAnuncios = (cuentaId: string): string | null => sinAnuncios.get(cuentaId) ?? null;
+function avisarAnuncios(cuentaId: string, mensaje: string): void {
+  sinAnuncios.set(cuentaId, mensaje);
+  if (Date.now() - (avisados.get(cuentaId) ?? 0) < 6 * 3600_000) return;
+  avisados.set(cuentaId, Date.now());
+  console.warn(`Redes: no se pudieron leer los comentarios de los anuncios de ${cuentaId} (¿falta volver a conectar con los permisos de anuncios?): ${mensaje}`);
+}
+
+// Los comentarios de las últimas publicaciones y de los anuncios (los más nuevos primero).
 export async function comentarios(red: RedSocial, cuentaId: string, token: string, secreto?: string): Promise<ComentarioMeta[]> {
   const lista: ComentarioMeta[] = [];
   if (red === 'facebook') {
-    const d = await graph(
-      'GET',
-      `/${cuentaId}/feed`,
-      { fields: 'id,message,created_time,comments.filter(stream).order(reverse_chronological).limit(25){id,message,created_time,from{id,name},parent{id}}', limit: 10 },
-      token,
-      secreto,
-    );
-    for (const post of d.data || []) {
+    const campos = 'id,message,created_time,comments.filter(stream).order(reverse_chronological).limit(25){id,message,created_time,from{id,name},parent{id}}';
+    const d = await graph('GET', `/${cuentaId}/feed`, { fields: campos, limit: 10 }, token, secreto);
+    // Los anuncios suelen ser publicaciones que no salen en la página: sus comentarios están en "ads_posts".
+    // Pide los permisos de anuncios (si la cuenta se conectó antes, hay que volver a conectarla); sin ellos, solo la página.
+    const deAnuncios = await graph('GET', `/${cuentaId}/ads_posts`, { fields: campos, limit: 10 }, token, secreto).catch((err: Error) => {
+      avisarAnuncios(cuentaId, err.message);
+      return null;
+    });
+    if (deAnuncios) sinAnuncios.delete(cuentaId);
+    const vistos = new Set<string>();
+    const posts = [...(d.data || []), ...(deAnuncios?.data || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
+    for (const post of posts) {
       for (const c of post.comments?.data || []) {
         lista.push({
           externo_id: c.id,

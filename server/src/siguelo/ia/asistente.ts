@@ -167,6 +167,17 @@ export async function leerEstado(c: Config): Promise<Estado> {
   });
 
   const frasesPropias = await frasesDe(empresaId).catch(() => [] as Frase[]);
+  // Redes sociales: las cuentas conectadas y lo que hizo la IA con sus comentarios (7 días).
+  const [cuentasR, comentariosR] = await Promise.all([
+    db.from('siguelo_redes_cuentas').select('id, red, nombre, negocio_id, activo, responder, negativos, error, revisado_en').eq('empresa_id', empresaId),
+    db.from('siguelo_redes_comentarios').select('cuenta_id, accion').eq('empresa_id', empresaId).gte('creado_en', new Date(ahora - 7 * 24 * 3600_000).toISOString()).limit(5000),
+  ]);
+  const lineasRedes = (cuentasR.error ? [] : cuentasR.data || []).map((k) => {
+    const suyos = (comentariosR.data || []).filter((x) => x.cuenta_id === k.id);
+    const cuenta = (a: string) => suyos.filter((x) => x.accion === a).length;
+    const porAccion = [...new Set(suyos.map((x) => x.accion))].map((a) => `${a} ${cuenta(a)}`).join(', ');
+    return `- ${k.red === 'instagram' ? 'Instagram' : 'Facebook'} "${k.nombre}": ${k.activo ? 'activa' : 'APAGADA'}; la IA responde comentarios: ${k.responder ? 'sí' : 'no'}; negativos: ${k.negativos}; negocio: ${k.negocio_id ? nombreNegocio.get(k.negocio_id) ?? '?' : 'ninguno'}; última revisión: ${k.revisado_en ? fecha(k.revisado_en) : 'nunca'}${k.error ? `; ERROR: ${recortar(k.error, 150)}` : ''}; comentarios en 7 días: ${suyos.length}${porAccion ? ` (${porAccion})` : ''}`;
+  });
   const texto = `ESTADO ACTUAL (${fecha(new Date(ahora).toISOString())}, zona ${c.zona}):
 
 SEGUIMIENTO: ${!aj ? 'todavía no se configuró' : `${aj.activo ? (aj.pausado ? `en pausa (${aj.motivo_pausa || 'a mano'})` : 'activo') : 'apagado'}; horario ${aj.hora_inicio} a ${aj.hora_fin}; máximo ${aj.maximo_diario} por día por número; pausa entre envíos ${aj.pausa_min_seg}–${aj.pausa_max_seg} s; mínimo ${aj.min_entre_misma_persona_min} min entre dos mensajes automáticos a la misma persona; no recuerda a quien escribió hace menos de ${aj.no_recordar_si_escribio_horas} h; stop: ${aj.stop?.activo ? JSON.stringify(aj.stop.palabras) : 'apagado'}; la IA adapta los mensajes: ${aj.adaptar?.activo ? `sí (recordatorios: ${aj.adaptar.recordatorios ? 'sí' : 'no'}, reactivaciones: ${aj.adaptar.reactivaciones ? 'sí' : 'no'})${aj.adaptar.instrucciones ? `, instrucciones: "${recortar(aj.adaptar.instrucciones, 300)}"` : ''}` : 'no'}`}
@@ -193,6 +204,9 @@ ${lineasRapidas.join('\n') || '(ninguna)'}
 
 BOT Y FLUJOS:
 ${lineasBot.join('\n') || '(ninguno)'}
+
+REDES SOCIALES (comentarios de Facebook e Instagram):
+${lineasRedes.join('\n') || '(ninguna cuenta conectada: la IA no responde comentarios)'}
 
 FRASES DE LOS ANUNCIOS (cuentan como cliente de anuncio si inician el chat): tuyas: ${frasesPropias.map((f) => `"${f.texto}" (${f.red})`).join(', ') || 'ninguna'}; comunes (siempre): ${FRASES_COMUNES.map((f) => `"${f.texto}"`).join(', ')}
 

@@ -642,6 +642,8 @@ export type SigueloDatabase = {
       siguelo_aula: Tabla<{ empresa_id: string; url: string; clave_publica: string; usuario: string; contrasena: string; enlace: string; actualizado_en: string }>;
       siguelo_aula_info: Tabla<{ empresa_id: string; conectado: boolean; cuenta: string | null; enlace: string | null; planes: unknown[]; error: string | null; actualizado_en: string }>;
       siguelo_claves_claude: Tabla<{ id: string; empresa_id: string; usuario_id: string; nombre: string; huella: string; pista: string; activa: boolean; creado_en: string; usado_en: string | null }>;
+      siguelo_club_enviados: Tabla<{ empresa_id: string; comprobante_id: string; numero: string; telefono: string | null; origen: string; creado_en: string }>;
+      siguelo_club_avisos: Tabla<{ empresa_id: string; activo: boolean; desde: string; revisado_en: string | null; actualizado_en: string }>;
       siguelo_club_info: Tabla<{ empresa_id: string; conectado: boolean; vendedor: string | null; sucursales: { id: string; nombre: string; departamento?: string | null }[]; error: string | null; actualizado_en: string; grupos_corte?: string | null; grupos_dia?: string | null; grupos_resumen?: string | null }>;
       siguelo_grupo_padres: Tabla<GrupoPadresRow>;
       usuarios: Tabla<{ id: string; empresa_id: string; nombre: string; rol: 'dueno' | 'supervisor' | 'vendedor' | 'atendedor_online'; linea_id: string | null; activo: boolean; creado_en: string }>;
