@@ -520,7 +520,7 @@ npm test
   tiene clase, al papá o mamá le llega desde el número de su sucursal un recordatorio amable (cuánto debe por niño y
   curso, que puede completarlo en oficinas o el día de su clase) hasta que pague. Lo dice `crm_saldos_del_dia` del
   sistema (mensualidades con saldo de cursos activos; sin feriados, suspensiones, congelados ni bajas; con la primera
-  clase de ese día); el día en que se inscribe o renueva con saldo no cuenta: empieza en su siguiente clase). Sale hora y media antes de esa clase, como tarde 10:00 y no antes de 7:00 (`horaDeEnvio`: 9:30 → 8:00,
+  clase de ese día; el día en que se inscribe o renueva con saldo no cuenta: empieza en su siguiente clase). Sale hora y media antes de esa clase, como tarde 10:00 y no antes de 7:00 (`horaDeEnvio`: 9:30 → 8:00,
   15:00 → 10:00); si la clase ya empezó, no sale. Justo antes de mandar se vuelve a preguntar (si pagó, no le llega).
   Uno por familia, sucursal y día (`siguelo_ia_salida.referencia = saldo_club:fecha:sucursal`). Sin la sección 59
   (`siguelo_club_avisos.recordar_saldo`) no manda nada; se apaga con `recordar_saldo = false`.
