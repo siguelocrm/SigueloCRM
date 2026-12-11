@@ -2535,3 +2535,11 @@ create table if not exists siguelo_club_avisos (
 alter table siguelo_club_avisos enable row level security;
 
 notify pgrst, 'reload schema';
+
+-- ---------- 59. Sistema del club: recordatorio de saldo pendiente ----------
+-- Cada día que un hijo que debe tiene clase, al papá o mamá le llega (antes de la clase) un
+-- recordatorio amable de su saldo, hasta que lo complete. Pegar esta sección lo activa; para
+-- apagarlo: update siguelo_club_avisos set recordar_saldo = false;
+alter table siguelo_club_avisos add column if not exists recordar_saldo boolean not null default true;
+
+notify pgrst, 'reload schema';

@@ -63,7 +63,7 @@ export async function apartarComprobante(empresaId: string, c: { id: string; num
   return origen === 'reserva';
 }
 
-async function lineaDeSucursal(empresaId: string, sucursalId: string): Promise<{ lineaId: string; negocio: { id: string; embudo_id: string | null } } | null> {
+export async function lineaDeSucursal(empresaId: string, sucursalId: string): Promise<{ lineaId: string; negocio: { id: string; embudo_id: string | null } } | null> {
   const { data: negocios } = await db.from('siguelo_negocios').select('id, embudo_id').eq('empresa_id', empresaId).eq('club_sucursal_id', sucursalId);
   for (const negocio of negocios || []) {
     const { data: lineas } = await db.from('siguelo_lineas').select('linea_id').eq('negocio_id', negocio.id);
@@ -90,7 +90,7 @@ async function viene(empresaId: string, telefono: string): Promise<boolean> {
   );
 }
 
-async function contactoDe(empresaId: string, telefono: string, nombre: string | null): Promise<{ id: string; etapa_id: string | null; nombre: string | null } | null> {
+export async function contactoDe(empresaId: string, telefono: string, nombre: string | null): Promise<{ id: string; etapa_id: string | null; nombre: string | null } | null> {
   const { data } = await db.from('contactos').select('id, etapa_id, nombre').eq('empresa_id', empresaId).eq('telefono', telefono).maybeSingle();
   if (data) {
     if (!data.nombre?.trim() && nombre) await db.from('contactos').update({ nombre }).eq('id', data.id);
