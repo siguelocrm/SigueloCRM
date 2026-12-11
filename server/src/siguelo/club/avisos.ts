@@ -98,6 +98,9 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
   const destino = await lineaDeSucursal(empresaId, c.branch_id);
   if (!destino) return; // la sucursal no tiene un número de WhatsApp en el CRM
   if (await viene(empresaId, telefono)) return;
+  // Una renovación (ya se le mandó un comprobante antes): ya está en el grupo, no se le repite el link.
+  const { data: antes } = await db.from('siguelo_club_enviados').select('comprobante_id').eq('empresa_id', empresaId).eq('telefono', telefono).neq('comprobante_id', c.id).limit(1);
+  const renovacion = !!antes?.length;
   if (!(await apartarComprobante(empresaId, c, telefono, 'registro'))) return;
 
   const url = await subirPdf(empresaId, c.numero, await generarPdf(c.contenido));
@@ -107,7 +110,7 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
     return;
   }
   const contacto = await contactoDe(empresaId, telefono, tutor?.nombre?.trim() || null);
-  const link = await linkDelGrupo(empresaId, destino.negocio.id, c);
+  const link = renovacion ? null : await linkDelGrupo(empresaId, destino.negocio.id, c);
   const mensajes: { tipo: 'texto' | 'pdf'; texto: string; pdf?: string }[] = [
     { tipo: 'texto', texto: mensajeWhatsapp(c.contenido) },
     { tipo: 'pdf', texto: `Comprobante ${c.numero}.pdf`, pdf: url },

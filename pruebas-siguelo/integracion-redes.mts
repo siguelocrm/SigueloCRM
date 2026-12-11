@@ -27,6 +27,7 @@ type Comentario = { id: string; texto: string; autor: string; autor_id: string; 
 const meta = {
   fb: [] as Comentario[],
   ig: [] as Comentario[],
+  anuncio: [] as Comentario[], // comentarios de un anuncio (no sale en la página: ads_posts)
   respuestas: [] as { id: string; texto: string }[],
   ocultos: [] as string[],
   borrados: [] as string[],
@@ -50,6 +51,10 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
     const ruta = u.pathname.replace('/v26.0', '');
     const metodo = init.method || 'GET';
     if (metodo === 'GET' && ruta === '/pg1/feed') return resp({ data: [{ id: 'pg1_post1', message: 'Inscripciones abiertas: curso de ajedrez', created_time: iso(reloj.ahora - 5 * HORA), comments: { data: meta.fb.map(fbComentario) } }] });
+    if (metodo === 'GET' && ruta === '/pg1/ads_posts') {
+      if (!meta.anuncio.length) return resp({ error: { message: '(#200) Requires pages_manage_ads permission', code: 200 } }, 403);
+      return resp({ data: [{ id: 'pg1_anuncio', message: 'Cursos de vacaciones (anuncio)', created_time: iso(reloj.ahora - 3 * HORA), comments: { data: meta.anuncio.map(fbComentario) } }] });
+    }
     if (metodo === 'GET' && ruta === '/ig1/media') {
       const raiz = meta.ig.filter((k) => !k.padre);
       return resp({ data: [{ id: 'ig_m1', caption: 'Nuevo grupo de ajedrez 🏆', timestamp: iso(reloj.ahora - 5 * HORA), comments: { data: raiz.map((k) => ({ id: k.id, text: k.texto, timestamp: iso(k.t), username: k.autor, from: { id: k.autor_id, username: k.autor }, replies: { data: meta.ig.filter((r) => r.padre === k.id).map((r) => ({ id: r.id, text: r.texto, timestamp: iso(r.t), username: r.autor })) } })) } }] });
@@ -209,6 +214,21 @@ avanzar(4 * MIN);
 await vuelta();
 assert.match((await uno(`select error from siguelo_redes_cuentas where id = $1`, [fb])).error, /vuelve a conectar la cuenta/);
 paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conectarla');
+
+// ---------- Comentarios de los anuncios ----------
+{
+  meta.vencido = false;
+  await pg.query(`update siguelo_redes_cuentas set activo = true, error = null where id = $1`, [fb]);
+  avanzar(4 * MIN);
+  meta.anuncio.push({ id: 'ca1', texto: '¿Dónde queda y cuánto cuesta?', autor: 'Gabi', autor_id: 'u9', t: reloj.ahora });
+  decidir = (texto) => (texto.startsWith('¿Dónde queda') ? { tipo: 'pregunta', accion: 'responder', respuesta: '¡Hola Gabi! Te escribimos por WhatsApp con todo 😊 https://wa.me/59171111111' } : { tipo: 'otro', accion: 'ignorar' });
+  await vuelta();
+  const f = await fila('ca1');
+  assert.ok(f, 'el comentario del anuncio se lee');
+  assert.equal(f.publicacion_id, 'pg1_anuncio');
+  assert.match(f.publicacion, /anuncio/);
+  paso('también lee los comentarios de los anuncios (publicaciones que no salen en la página); sin el permiso, sigue con la página');
+}
 
 console.log(`\n${ok} pasos OK · respuestas publicadas: ${meta.respuestas.length}`);
 for (const r of meta.respuestas) console.log('  →', r.id, JSON.stringify(r.texto));

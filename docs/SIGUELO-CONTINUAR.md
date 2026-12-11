@@ -510,6 +510,11 @@ npm test
   el PDF y el link del grupo (el de la sucursal en el sistema o el del curso del CRM); el contacto pasa a la etapa ganada.
   `siguelo_club_enviados` evita mandar un comprobante dos veces (también entre esto y las reservas del CRM). Lo
   registrado antes de pegar la sección 58 no se manda. Los comprobantes de mensualidades y ventas todavía no se mandan.
+  Una renovación ("Dar de alta / renovar" también emite comprobante de inscripción) recibe el comprobante sin repetir el
+  link del grupo si ya se le mandó uno antes. Cuesta una consulta al club cada 3 min (no usa la IA).
+- **Comentarios de anuncios (2026-12-11):** `meta.ts` también lee `/{página}/ads_posts` (las publicaciones de los
+  anuncios no salen en el feed). Pide `pages_manage_ads` y `ads_management`: las cuentas conectadas antes deben volver a
+  conectarse (y si la app usa una Configuración de Facebook Login para empresas, agregarle esos permisos).
   `ver_configuracion` (Claude) ahora muestra las cuentas de Redes sociales y lo que hizo la IA con sus comentarios.
 
 ### Pendientes conocidos e ideas

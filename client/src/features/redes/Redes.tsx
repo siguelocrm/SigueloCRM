@@ -43,7 +43,7 @@ const ACCION: Record<string, { texto: string; color: string }> = {
   error: { texto: 'Error', color: 'var(--bad)' },
 };
 const RED: Record<Cuenta['red'], { texto: string; color: string }> = { facebook: { texto: 'Facebook', color: '#1877F2' }, instagram: { texto: 'Instagram', color: '#C13584' } };
-const PERMISOS = 'pages_show_list, pages_read_engagement, pages_read_user_content, pages_manage_engagement, pages_manage_metadata, business_management, instagram_basic, instagram_manage_comments';
+const PERMISOS = 'pages_show_list, pages_read_engagement, pages_read_user_content, pages_manage_engagement, pages_manage_metadata, business_management, instagram_basic, instagram_manage_comments, pages_manage_ads, ads_management';
 
 // La dirección del servidor del CRM (adonde vuelve Facebook después de conectar).
 const baseServidor = () => {

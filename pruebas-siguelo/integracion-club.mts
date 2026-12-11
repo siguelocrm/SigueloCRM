@@ -413,7 +413,16 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   await salida();
   assert.equal(consultasDe(), 2);
   assert.equal(a('59170000021').length, 3, 'cada comprobante se manda una sola vez');
-  paso('lo que registras directo en tu sistema: al papá o mamá le llega su comprobante en PDF y el link del grupo, desde el número de su sucursal, una sola vez');
+  // Gina renueva al mes siguiente: comprobante sí, el link del grupo ya no.
+  club.inscripciones.push(inscripcion('00000000-0000-4000-8000-000000000604', 'Q1-R000604', 'suc-quilla', { nombre: 'Gina Torrico', celular: '70000021' }, 'Pablo Torrico'));
+  avanzar(3 * MIN);
+  await avisarInscripcionesClub(empresa);
+  await salida();
+  const renovo = a('59170000021').slice(3);
+  assert.equal(renovo.length, 2, JSON.stringify(renovo));
+  assert.match(renovo[0].texto, /Q1-R000604/);
+  assert.match(renovo[1].documento, /Comprobante-Q1-R000604\.pdf$/);
+  paso('lo que registras directo en tu sistema: al papá o mamá le llega su comprobante en PDF y el link del grupo, desde el número de su sucursal, una sola vez (al renovar, sin repetir el link)');
 }
 
 // ---------- 9. Sin el permiso «Consultas del CRM», el CRM sigue como antes ----------
