@@ -2507,5 +2507,38 @@ update siguelo_negocios
 set secretarias = jsonb_build_array(jsonb_build_object('nombre', coalesce(secretaria_nombre, ''), 'telefono', secretaria_telefono))
 where secretaria_telefono is not null and secretarias = '[]'::jsonb;
 
+-- ---------- 58. Grupo de padres: familias nuevas del club, cada día ----------
+-- En la ficha del negocio, un grupo marcado como «grupo de padres»: cada día (18:30) el servidor
+-- pregunta a tu sistema del club qué familias se inscribieron, las pasa a «Venta ganada», las
+-- añade al grupo (o, si WhatsApp no deja, les manda el link) y te manda un resumen.
+-- Una fila por celular y grupo: así nadie recibe el link dos veces y se ve quién entró.
+create table if not exists siguelo_grupo_padres (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references empresas (id) on delete cascade,
+  negocio_id uuid references siguelo_negocios (id) on delete set null,
+  grupo_codigo text not null,
+  telefono text not null,
+  nombre text,
+  hijos text,
+  sucursal text,
+  -- agregado = lo añadió el CRM · ya_estaba = ya era del grupo · link = se le mandó el link
+  -- sin_whatsapp = ese número no tiene WhatsApp · error = no se pudo (ver detalle)
+  resultado text not null check (resultado in ('agregado', 'ya_estaba', 'link', 'sin_whatsapp', 'error')),
+  detalle text,
+  entro_en timestamptz,
+  creado_en timestamptz not null default now(),
+  actualizado_en timestamptz not null default now(),
+  unique (empresa_id, grupo_codigo, telefono)
+);
+alter table siguelo_grupo_padres enable row level security;
+drop policy if exists "siguelo_grupo_padres_select" on siguelo_grupo_padres;
+create policy "siguelo_grupo_padres_select" on siguelo_grupo_padres for select
+  using (empresa_id = (select empresa_id from usuario_actual()));
+
+-- Hasta cuándo se revisó (el «corte» que da el club) y qué día se hizo la última revisión.
+alter table siguelo_club_info add column if not exists grupos_corte timestamptz;
+alter table siguelo_club_info add column if not exists grupos_dia date;
+alter table siguelo_club_info add column if not exists grupos_resumen text;
+
 -- Que Supabase vea las columnas nuevas enseguida.
 notify pgrst, 'reload schema';

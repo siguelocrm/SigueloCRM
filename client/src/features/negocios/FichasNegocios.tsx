@@ -77,6 +77,8 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
   const [guardando, setGuardando] = useState(false);
   // Sucursales del sistema del club (null = no está conectado o falta el SQL).
   const [sucursalesClub, setSucursalesClub] = useState<{ id: string; nombre: string }[] | null>(null);
+  // Lo último que hizo la revisión diaria del grupo de padres.
+  const [resumenGrupos, setResumenGrupos] = useState<string | null>(null);
 
   useEffect(() => {
     supabase
@@ -84,6 +86,12 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
       .select('conectado, sucursales')
       .maybeSingle()
       .then(({ data, error }) => setSucursalesClub(!error && data?.conectado ? (data.sucursales as { id: string; nombre: string }[]) : null));
+    // Aparte: sin la sección 58 del SQL la columna no existe (y no debe romper lo de arriba).
+    supabase
+      .from('siguelo_club_info')
+      .select('grupos_resumen')
+      .maybeSingle()
+      .then(({ data, error }) => setResumenGrupos(!error ? ((data as { grupos_resumen?: string | null } | null)?.grupos_resumen ?? null) : null));
   }, []);
 
   const lineasDe = (negocioId: string) => Object.entries(datos.negocioDeLinea).filter(([, n]) => n === negocioId).map(([l]) => l);
@@ -106,6 +114,9 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
     const grupos = borrador.grupos.filter((g) => g.nombre.trim() || g.link.trim());
     if (grupos.some((g) => !g.nombre.trim() || !/^https?:\/\//i.test(g.link.trim()))) {
       return toast('Cada grupo necesita un nombre y su link de invitación (https://chat.whatsapp.com/…).', 'error');
+    }
+    if (grupos.some((g) => g.padres && !(g.sucursales_club?.length || borrador.club_sucursal_id))) {
+      return toast('En el grupo de padres marca de qué sucursales del club son las familias.', 'error');
     }
     // Con 8 dígitos (celular de Bolivia) se guarda con 591.
     const secretarias = borrador.secretarias
@@ -131,7 +142,13 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
       zonas: borrador.zonas.trim() || null,
       info_ia: borrador.info_ia,
       ia_activa: borrador.ia_activa,
-      grupos: grupos.map((g) => ({ id: g.id, nombre: g.nombre.trim(), link: g.link.trim(), cuando: g.cuando.trim() })),
+      grupos: grupos.map((g) => ({
+        id: g.id,
+        nombre: g.nombre.trim(),
+        link: g.link.trim(),
+        cuando: g.cuando.trim(),
+        ...(g.padres ? { padres: true, sucursales_club: g.sucursales_club ?? [] } : {}),
+      })),
       embudo_id: borrador.embudo_id || null,
       ...(sucursalesClub ? { club_sucursal_id: borrador.club_sucursal_id || null } : {}),
       // Sin la sección 42 del SQL la columna no existe: solo se manda si se usa.
@@ -307,7 +324,50 @@ export default function FichasNegocios({ datos, empresaId, puedeEditar }: Props)
                 {puedeEditar && (
                   <button onClick={() => setBorrador({ ...borrador, grupos: borrador.grupos.filter((_, k) => k !== i) })} aria-label="Quitar grupo" className="p-2 rounded-md justify-self-end" style={{ color: TEXTO_TERCIARIO }}><Trash2 size={14} /></button>
                 )}
-                <input value={g.cuando} disabled={!puedeEditar} onChange={(e) => cambiar({ cuando: e.target.value })} placeholder="Cuándo ofrecerlo (ej. si quiere aprender mecánica)" aria-label="Cuándo ofrecerlo" className={`${claseCampo} font-normal sm:col-span-3`} style={estiloCampo} />
+                {!g.padres && (
+                  <input value={g.cuando} disabled={!puedeEditar} onChange={(e) => cambiar({ cuando: e.target.value })} placeholder="Cuándo ofrecerlo (ej. si quiere aprender mecánica)" aria-label="Cuándo ofrecerlo" className={`${claseCampo} font-normal sm:col-span-3`} style={estiloCampo} />
+                )}
+                {sucursalesClub && (
+                  <div className="sm:col-span-3 flex flex-col gap-1">
+                    <label className="flex items-center gap-2 text-[12.5px] font-normal" style={{ color: TEXTO_PRIMARIO }}>
+                      <input
+                        type="checkbox"
+                        checked={!!g.padres}
+                        disabled={!puedeEditar}
+                        onChange={(e) => cambiar({ padres: e.target.checked, sucursales_club: e.target.checked ? (g.sucursales_club?.length ? g.sucursales_club : borrador.club_sucursal_id ? [borrador.club_sucursal_id] : []) : g.sucursales_club })}
+                      />
+                      Grupo de padres: añadir solo a las familias nuevas del sistema del club
+                    </label>
+                    {g.padres && (
+                      <>
+                        <span className="text-[11.5px] font-normal" style={{ color: TEXTO_TERCIARIO }}>
+                          Cada día a las 18:30 el CRM revisa las inscripciones nuevas de estas sucursales: pasa a «Venta ganada» a quien ya tenía chat, lo añade al grupo (este número tiene que ser administrador del grupo) o, si WhatsApp no deja, le manda el link una sola vez. Te llega un resumen a tu WhatsApp de avisos. La IA no ofrece este grupo a los clientes.
+                        </span>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1">
+                          {sucursalesClub.map((suc) => {
+                            const marcadas = g.sucursales_club ?? [];
+                            return (
+                              <label key={suc.id} className="flex items-center gap-1.5 text-[12.5px] font-normal" style={{ color: TEXTO_SECUNDARIO }}>
+                                <input
+                                  type="checkbox"
+                                  checked={marcadas.includes(suc.id)}
+                                  disabled={!puedeEditar}
+                                  onChange={(e) => cambiar({ sucursales_club: e.target.checked ? [...marcadas, suc.id] : marcadas.filter((x) => x !== suc.id) })}
+                                />
+                                {suc.nombre}
+                              </label>
+                            );
+                          })}
+                        </div>
+                        {resumenGrupos && (
+                          <span className="text-[11.5px] font-normal whitespace-pre-line" style={{ color: TEXTO_TERCIARIO }}>
+                            Última revisión: {resumenGrupos}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

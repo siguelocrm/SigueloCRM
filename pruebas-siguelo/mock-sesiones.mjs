@@ -1,5 +1,6 @@
 // WhatsApp falso: guarda lo que se "envía" en vez de mandarlo.
 export const enviados = [];
+export const agregados = [];
 export const linea = { activa: true };
 let n = 0;
 
@@ -9,6 +10,17 @@ const sock = (lineaId) => ({
   // Este número (linea.user, solo si la prueba lo pone) y sus grupos (linea.grupos = { 'id@g.us': [participantes] }).
   get user() { return linea.user; },
   async groupMetadata(jid) { return { participants: (linea.grupos || {})[jid] || [] }; },
+  // Grupo de padres: el link (linea.invitaciones = { codigo: { id, nombre } }) y añadir personas
+  // (linea.respuestaAgregar = { '5917…': '403' }; sin respuesta: '200' y queda en el grupo).
+  async groupGetInviteInfo(codigo) { const g = (linea.invitaciones || {})[codigo]; return g ? { id: g.id, subject: g.nombre } : undefined; },
+  async groupParticipantsUpdate(jid, personas, accion) {
+    agregados.push({ jid, personas, accion });
+    return personas.map((p) => {
+      const status = (linea.respuestaAgregar || {})[String(p).split('@')[0]] ?? '200';
+      if (status === '200') ((linea.grupos ||= {})[jid] ||= []).push({ id: p, phoneNumber: p });
+      return { status, jid: p };
+    });
+  },
   async onWhatsApp(jid) {
     return (linea.sinWhatsapp || []).includes(String(jid).split('@')[0]) ? [] : [{ jid, exists: true }];
   },

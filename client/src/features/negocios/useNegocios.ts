@@ -42,6 +42,10 @@ export interface GrupoNegocio {
   link: string;
   // Cuándo ofrecerlo (para la IA).
   cuando: string;
+  // Grupo de padres: cada día (18:30) el CRM añade solo a las familias nuevas del club de estas
+  // sucursales (vacío = la del negocio), o les manda el link. La IA no lo ofrece a los clientes.
+  padres?: boolean;
+  sucursales_club?: string[];
 }
 
 export interface Embudo {

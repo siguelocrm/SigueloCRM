@@ -193,7 +193,7 @@ export function contenidoMasivo(m: Pick<MasivoRow, 'media_tipo' | 'media_url' | 
 }
 
 // ¿Ese número tiene WhatsApp? (si la línea no lo puede revisar, se asume que sí)
-async function tieneWhatsapp(sock: unknown, telefono: string): Promise<boolean> {
+export async function tieneWhatsapp(sock: unknown, telefono: string): Promise<boolean> {
   const s = sock as { onWhatsApp?: (...jids: string[]) => Promise<{ exists: unknown }[] | undefined> };
   if (typeof s.onWhatsApp !== 'function') return true;
   // Un ID interno de WhatsApp (LID) no es un teléfono: no se pregunta (diría que "no tiene WhatsApp"). Se manda a ese ID.
@@ -207,7 +207,7 @@ async function tieneWhatsapp(sock: unknown, telefono: string): Promise<boolean> 
   }
 }
 
-async function asegurarContacto(empresaId: string, d: Pick<MasivoEnvioRow, 'contacto_id' | 'telefono' | 'nombre'>): Promise<string | null> {
+export async function asegurarContacto(empresaId: string, d: Pick<MasivoEnvioRow, 'contacto_id' | 'telefono' | 'nombre'>): Promise<string | null> {
   if (d.contacto_id) return d.contacto_id;
   const { data: existe } = await db.from('contactos').select('id, nombre').eq('empresa_id', empresaId).eq('telefono', d.telefono).maybeSingle();
   if (existe) {
@@ -219,7 +219,7 @@ async function asegurarContacto(empresaId: string, d: Pick<MasivoEnvioRow, 'cont
 }
 
 // El chat de ese número en esa línea (el abierto, o se reabre el último, o uno nuevo).
-async function chatDe(lineaId: string, telefono: string, nombre: string | null): Promise<string | null> {
+export async function chatDe(lineaId: string, telefono: string, nombre: string | null): Promise<string | null> {
   const { data: previos } = await db
     .from('conversaciones')
     .select('id, estado')

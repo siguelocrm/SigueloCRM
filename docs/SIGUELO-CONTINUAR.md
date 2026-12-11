@@ -83,7 +83,14 @@ Entra a http://localhost:5173. Los envíos automáticos los hace el **servidor**
     La IA ofrece los planes del aula en vivo. Al pagar, elige el plan (por lo que dijo el cliente o por el monto), pide el
     nombre de quien tomará las clases si falta, crea su cuenta en el aula (o usa la que ya tiene con ese celular y nombre),
     lo inscribe con su pago y le manda el link, su usuario y su contraseña temporal.
-12. Prueba todo con un **número secundario** (automatizar WhatsApp tiene riesgo de bloqueo).
+12. **Grupo de padres** (Administrar → Negocios → la ficha de la sucursal → Grupos de WhatsApp): agrega el grupo de padres
+    con su link y marca **"Grupo de padres"** y las sucursales del club de esas familias (por ejemplo Quillacollo y
+    Quillacollo Vacaciones). Antes: pega la **sección 58** de `database/siguelo.sql`; en tu sistema del club marca
+    **"Consultas del CRM"** en el vendedor del CRM (con esas sucursales), y haz **administrador del grupo** al número de
+    ese negocio. Cada día a las 18:30 el CRM revisa las inscripciones nuevas: pasa a «Venta ganada» a quien ya tenía chat,
+    lo añade al grupo o, si WhatsApp no deja, le manda el link una sola vez, y te manda un resumen (quién entró, a quién
+    le llegó el link, números sin WhatsApp) a tu WhatsApp de avisos. La primera revisión toma a todas las familias vigentes.
+13. Prueba todo con un **número secundario** (automatizar WhatsApp tiene riesgo de bloqueo).
 
 ### Guardar el trabajo (git)
 Pídele a la IA: *"haz el commit de lo que hay (sin push)"*. No hagas `git push` mientras no tengas la ficha del profe o tu
@@ -504,6 +511,16 @@ npm test
   `crm_verificar_recibo`. Si está y no se anuló: venta ganada sin reserva y se le agradece. Si no está, se ve editado, está
   anulado o no se puede verificar: queda para revisar (nunca se rechaza solo); sin número legible se le pregunta la
   sucursal. Confirmar a mano un recibo no crea reserva. El mismo recibo (o el PDF que le mandamos) no cuenta dos veces.
+
+- **Grupo de padres (`club/grupoPadres.ts`, sección 58):** cada 5 min revisa si ya son las 18:30 (zona de Ajustes) y si hoy
+  no se hizo. Pide `crm_familias_nuevas(p_desde)` al club (migración 20261212000000 del sistema; la primera vez sin fecha =
+  todas las vigentes; después desde el `corte` anterior menos 1 hora). Por cada grupo marcado `padres` de un negocio, con
+  las familias de sus `sucursales_club`: `groupGetInviteInfo` + `groupMetadata` (¿está?, ¿somos admin?), venta ganada
+  (`cambiarEtapa`), `groupParticipantsUpdate(add)` (200 añadido · 409 ya estaba · 403/408/otro → link) y, si no, el link
+  (no se repite si un masivo ya se lo mandó en 7 días). Una fila por celular y grupo en `siguelo_grupo_padres`; los de
+  `link` se revisan 30 días para ver si entraron. Si el número está desconectado no guarda el corte (reintenta). Resumen:
+  `siguelo_ia_salida` (aviso `grupo_padres`) y `siguelo_club_info.grupos_resumen`. La IA no ofrece grupos `padres`.
+  Prueba: `pruebas-siguelo/integracion-grupo-padres.mts`.
 
 ### Pendientes conocidos e ideas
 - La IA no ve las fotos del cliente (salvo comprobantes en Pagos).

@@ -188,7 +188,9 @@ export type NegocioRow = {
 };
 export type FranjaReunion = { dias: number[]; desde: string; hasta: string };
 export type ConfigReuniones = { activa: boolean; franjas: FranjaReunion[]; duracion_min: number; anticipacion_horas?: number; dias_adelante?: number; enlace?: string };
-export type GrupoNegocio = { id: string; nombre: string; link: string; cuando: string };
+// padres: «grupo de padres» (club/grupoPadres.ts): cada día se añaden solas las familias nuevas del club de esas
+// sucursales (sucursales_club; vacío = la del negocio). La IA no lo ofrece a los clientes.
+export type GrupoNegocio = { id: string; nombre: string; link: string; cuando: string; padres?: boolean; sucursales_club?: string[] };
 export type LineaNegocioRow = { linea_id: string; empresa_id: string; negocio_id: string };
 export type BotNegocioRow = { regla_id: string; negocio_id: string };
 
@@ -475,6 +477,23 @@ export type ContactoSigueloRow = {
   origen?: string | null;
 };
 
+// Grupo de padres (sección 58): una fila por celular y grupo.
+export type GrupoPadresRow = {
+  id: string;
+  empresa_id: string;
+  negocio_id: string | null;
+  grupo_codigo: string;
+  telefono: string;
+  nombre: string | null;
+  hijos: string | null;
+  sucursal: string | null;
+  resultado: 'agregado' | 'ya_estaba' | 'link' | 'sin_whatsapp' | 'error';
+  detalle: string | null;
+  entro_en: string | null;
+  creado_en: string;
+  actualizado_en: string;
+};
+
 type Tabla<Row extends Record<string, unknown>> = {
   Row: Row;
   Insert: Partial<Row>;
@@ -623,7 +642,8 @@ export type SigueloDatabase = {
       siguelo_aula: Tabla<{ empresa_id: string; url: string; clave_publica: string; usuario: string; contrasena: string; enlace: string; actualizado_en: string }>;
       siguelo_aula_info: Tabla<{ empresa_id: string; conectado: boolean; cuenta: string | null; enlace: string | null; planes: unknown[]; error: string | null; actualizado_en: string }>;
       siguelo_claves_claude: Tabla<{ id: string; empresa_id: string; usuario_id: string; nombre: string; huella: string; pista: string; activa: boolean; creado_en: string; usado_en: string | null }>;
-      siguelo_club_info: Tabla<{ empresa_id: string; conectado: boolean; vendedor: string | null; sucursales: { id: string; nombre: string; departamento?: string | null }[]; error: string | null; actualizado_en: string }>;
+      siguelo_club_info: Tabla<{ empresa_id: string; conectado: boolean; vendedor: string | null; sucursales: { id: string; nombre: string; departamento?: string | null }[]; error: string | null; actualizado_en: string; grupos_corte?: string | null; grupos_dia?: string | null; grupos_resumen?: string | null }>;
+      siguelo_grupo_padres: Tabla<GrupoPadresRow>;
       usuarios: Tabla<{ id: string; empresa_id: string; nombre: string; rol: 'dueno' | 'supervisor' | 'vendedor' | 'atendedor_online'; linea_id: string | null; activo: boolean; creado_en: string }>;
       siguelo_accesos: Tabla<{ usuario_id: string; empresa_id: string; jefe_id: string | null; principal: boolean; todas_lineas: boolean; lineas: string[]; vence_en: string | null; actualizado_en: string }>;
       siguelo_meta_app: Tabla<{ empresa_id: string; app_id: string; app_secret: string; config_id: string | null; actualizado_en: string }>;

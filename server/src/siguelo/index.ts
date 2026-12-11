@@ -15,6 +15,7 @@ import { enFranja } from './horario.js';
 import { desactivarVencidos } from './usuarios/accesos.js';
 import { alDespertarMasivos, procesarMasivos, reanudarAlArrancar } from './masivos/masivos.js';
 import { alLlegarMensaje } from './eventos.js';
+import { REVISAR_GRUPOS_CADA_MS, revisarGruposDePadres } from './club/grupoPadres.js';
 
 // Seguimiento automático por etapa (SígueloCRM). Se prende desde la pantalla
 // "Seguimiento"; mientras esté apagado no hace nada. Necesita las tablas de
@@ -307,6 +308,12 @@ export function iniciarSeguimiento(): void {
   };
   alDespertarMasivos(() => conCandadoMasivos(async () => void (await procesarMasivos())));
   setTimeout(masivos, 5_000);
+
+  // Grupo de padres: una vez al día (desde las 18:30) añade al grupo a las familias nuevas del club.
+  // La revisión hace pausas entre familias: su candado se libera solo recién a las 3 horas.
+  const conCandadoGrupos = candadoConVigia('el grupo de padres', 3 * 60 * 60_000);
+  setInterval(() => conCandadoGrupos(revisarGruposDePadres), REVISAR_GRUPOS_CADA_MS);
+  setTimeout(() => conCandadoGrupos(revisarGruposDePadres), 2 * 60_000);
 
   setTimeout(() => conCandado(vueltaDelMotor), 10_000);
   setInterval(() => conCandado(vueltaDelMotor), MOTOR_CADA_MS);
