@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import { MIN, aMinutos, partes } from '../horario.js';
 import { registrar } from '../registro.js';
+import { LINEA_NO_CONECTADA } from '../ia/salida.js';
 import { configClub, rpcVendedor, type ConfigClub } from './club.js';
 import { contactoDe, lineaDeSucursal, telefonoDeCelular } from './avisos.js';
 
@@ -14,6 +15,9 @@ import { contactoDe, lineaDeSucursal, telefonoDeCelular } from './avisos.js';
 // congelados ni dados de baja. Un solo mensaje por familia y día (siguelo_ia_salida,
 // referencia saldo_club:fecha:sucursal). Se activa con la sección 59 del SQL
 // (siguelo_club_avisos.recordar_saldo); sin ella no manda nada.
+// No hay tope de cantidad: la hora de envío solo dice desde cuándo; a todas las familias que
+// les toca se las deja en la fila de una vez y salen una tras otra. Si el número estaba
+// desconectado y no salió, se vuelve a dejar mientras su clase no empiece.
 
 export type CursoConSaldo = { estudiante: string; numero: string | null; curso: string; dias: number[]; hora_inicio: string; saldo: number; clase_hoy: boolean };
 export type FamiliaConSaldo = { celular: string; tutor: string | null; branch_id: string; sucursal: string; primera_clase: string; saldo: number; cursos: CursoConSaldo[] };
@@ -70,10 +74,12 @@ const referencia = (fecha: string, f: FamiliaConSaldo) => `saldo_club:${fecha}:$
 async function yaSeMando(empresaId: string, telefono: string, ref: string): Promise<boolean> {
   const clave = `${empresaId}|${telefono}|${ref}`;
   if (mandados.has(clave)) return true;
-  const { count, error } = await db.from('siguelo_ia_salida').select('id', { count: 'exact', head: true }).eq('empresa_id', empresaId).eq('telefono', telefono).eq('referencia', ref);
+  const { data, error } = await db.from('siguelo_ia_salida').select('estado, motivo').eq('empresa_id', empresaId).eq('telefono', telefono).eq('referencia', ref).limit(50);
   if (error) return true; // ante la duda, no manda (nunca dos veces)
-  if (count) mandados.add(clave);
-  return !!count;
+  // Lo que no salió porque el número estaba desconectado no cuenta: se vuelve a dejar (mientras la clase no empiece).
+  const filas = (data || []).filter((x) => !(x.estado === 'error' && x.motivo === LINEA_NO_CONECTADA));
+  if (filas.some((x) => x.estado === 'enviado' || x.estado === 'cancelado')) mandados.add(clave);
+  return filas.length > 0;
 }
 
 // Las familias a las que ya les toca (pasó su hora de envío y todavía no empezó la clase).
@@ -111,7 +117,6 @@ async function mandarUno(empresaId: string, fecha: string, f: FamiliaConSaldo): 
     console.error('Club: no se pudo dejar el recordatorio de saldo:', error.message);
     return;
   }
-  mandados.add(`${empresaId}|${telefono}|${ref}`);
   const nombres = [...new Set(f.cursos.map((k) => primerNombre(k.estudiante)))].join(', ');
   await registrar(empresaId, contacto?.id ?? null, 'pago', `Recordatorio de saldo pendiente (${monto(f.saldo)}${nombres ? `, ${nombres}` : ''}) antes de su clase de las ${hora(f.primera_clase)}.`);
 }

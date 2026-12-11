@@ -21,6 +21,8 @@ import { recortarTexto } from '../textos.js';
 type Config = { ia: IaRow; zona: string };
 
 const LINEA_CAIDA_MAX_MS = 30 * MIN; // una respuesta que no pudo salir en este tiempo ya no tiene sentido
+// Motivo con que se cierra lo que no salió porque el número estaba desconectado (nunca llegó a WhatsApp).
+export const LINEA_NO_CONECTADA = 'La línea de WhatsApp no estaba conectada';
 const MAX_POR_AVISO = 10;
 const proximoPorLinea = new Map<string, number>();
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() || 0 : 0);
@@ -84,7 +86,7 @@ async function enviarAlCliente(c: Config, it: SalidaRow): Promise<void> {
   const sesion = obtenerSesion(it.linea_id);
   if (!sesion || sesion.estado !== 'activo') {
     if (Date.now() - ms(it.vence) > LINEA_CAIDA_MAX_MS) {
-      await cerrar([it.id], { estado: 'error', motivo: 'La línea de WhatsApp no estaba conectada' });
+      await cerrar([it.id], { estado: 'error', motivo: LINEA_NO_CONECTADA });
     }
     return; // espera a que la línea se reconecte
   }

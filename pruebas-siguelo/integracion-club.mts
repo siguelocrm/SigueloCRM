@@ -592,7 +592,47 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   await salida();
   assert.equal(a('59170000030').length, 2, 'sin el permiso no manda');
   club.permisoCrm = true;
-  paso('recordatorio de saldo: cada día de clase, hora y media antes de la primera clase (como tarde 10:00, no antes de 7:00), con lo que debe cada niño; una vez al día, hasta que pague; si paga antes de su hora no le llega; se apaga con recordar_saldo');
+  // Sin tope de cantidad: 60 familias con clase a las 15:00 → a las 10:00 les llega a todas.
+  const vaciar = async () => {
+    for (let i = 0; i < 200; i++) {
+      const { rows } = await pg.query(`select count(*)::int n from siguelo_ia_salida where estado = 'pendiente'`);
+      if (!rows[0].n) break;
+      await procesarSalida(await config());
+      avanzar(3000);
+    }
+  };
+  const muchas = Array.from({ length: 60 }, (_, i) => familia(`7100${String(i).padStart(4, '0')}`, `Tutor ${i}`, '15:00', [[`Niño ${i}`, 'Ajedrez', 50, true]]));
+  club.saldos = muchas;
+  olvidarSaldos();
+  avanzar(60 * MIN);
+  hasta('10:00');
+  await recordarSaldosClub(empresa, zona);
+  await vaciar();
+  assert.equal(muchas.filter((f) => a(`591${f.celular}`).length === 1).length, 60, 'les llega a las 60 familias, sin tope');
+  // El número estaba desconectado: no salió, y se vuelve a dejar apenas se reconecta (antes de la clase).
+  club.saldos = [familia('70000036', 'Sara Vela', '16:00', [['Teo Vela', 'Ajedrez', 90, true]])];
+  olvidarSaldos();
+  avanzar(60 * MIN);
+  hasta('10:00');
+  // (el WhatsApp falso tal como lo carga el servidor: el import de arriba es otra copia)
+  const linea = (await import(new URL('./mock-sesiones.mjs', import.meta.url).href)).linea;
+  linea.activa = false;
+  await recordarSaldosClub(empresa, zona);
+  await vaciar();
+  avanzar(31 * MIN);
+  await procesarSalida(await config());
+  const caido = await uno(`select estado, motivo from siguelo_ia_salida where telefono = '59170000036'`);
+  assert.equal(caido.estado, 'error', 'con el número desconectado no sale');
+  linea.activa = true;
+  avanzar(MIN);
+  await recordarSaldosClub(empresa, zona);
+  await vaciar();
+  assert.equal(a('59170000036').length, 1, 'al reconectarse el número, sale');
+  avanzar(5 * MIN);
+  await recordarSaldosClub(empresa, zona);
+  await vaciar();
+  assert.equal(a('59170000036').length, 1, 'y una sola vez');
+  paso('recordatorio de saldo: cada día de clase, hora y media antes de la primera clase (como tarde 10:00, no antes de 7:00), con lo que debe cada niño; una vez al día, hasta que pague; si paga antes de su hora no le llega; se apaga con recordar_saldo; sin tope de cantidad (60 familias a la vez); si el número estaba desconectado, sale al reconectarse');
 }
 
 console.log(`\n${ok} pasos OK · inicios de sesión del vendedor: ${club.logins} · mensajes "enviados":`);
