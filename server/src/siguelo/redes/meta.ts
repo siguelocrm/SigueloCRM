@@ -118,7 +118,11 @@ export type ComentarioMeta = {
 };
 
 const avisados = new Map<string, number>();
+// Por qué no se pudieron leer los anuncios de una página la última vez (se muestra en la cuenta).
+const sinAnuncios = new Map<string, string>();
+export const problemaAnuncios = (cuentaId: string): string | null => sinAnuncios.get(cuentaId) ?? null;
 function avisarAnuncios(cuentaId: string, mensaje: string): void {
+  sinAnuncios.set(cuentaId, mensaje);
   if (Date.now() - (avisados.get(cuentaId) ?? 0) < 6 * 3600_000) return;
   avisados.set(cuentaId, Date.now());
   console.warn(`Redes: no se pudieron leer los comentarios de los anuncios de ${cuentaId} (¿falta volver a conectar con los permisos de anuncios?): ${mensaje}`);
@@ -134,10 +138,11 @@ export async function comentarios(red: RedSocial, cuentaId: string, token: strin
     // Pide los permisos de anuncios (si la cuenta se conectó antes, hay que volver a conectarla); sin ellos, solo la página.
     const deAnuncios = await graph('GET', `/${cuentaId}/ads_posts`, { fields: campos, limit: 10 }, token, secreto).catch((err: Error) => {
       avisarAnuncios(cuentaId, err.message);
-      return { data: [] };
+      return null;
     });
+    if (deAnuncios) sinAnuncios.delete(cuentaId);
     const vistos = new Set<string>();
-    const posts = [...(d.data || []), ...(deAnuncios.data || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
+    const posts = [...(d.data || []), ...(deAnuncios?.data || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
     for (const post of posts) {
       for (const c of post.comments?.data || []) {
         lista.push({

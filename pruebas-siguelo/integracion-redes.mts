@@ -220,6 +220,9 @@ paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conec
   meta.vencido = false;
   await pg.query(`update siguelo_redes_cuentas set activo = true, error = null where id = $1`, [fb]);
   avanzar(4 * MIN);
+  await vuelta();
+  assert.match((await uno(`select error from siguelo_redes_cuentas where id = $1`, [fb])).error, /No puede leer los comentarios de los anuncios: vuelve a "Conectar con Facebook"/, 'sin el permiso de anuncios, la cuenta lo muestra');
+  avanzar(4 * MIN);
   meta.anuncio.push({ id: 'ca1', texto: '¿Dónde queda y cuánto cuesta?', autor: 'Gabi', autor_id: 'u9', t: reloj.ahora });
   decidir = (texto) => (texto.startsWith('¿Dónde queda') ? { tipo: 'pregunta', accion: 'responder', respuesta: '¡Hola Gabi! Te escribimos por WhatsApp con todo 😊 https://wa.me/59171111111' } : { tipo: 'otro', accion: 'ignorar' });
   await vuelta();
@@ -227,7 +230,8 @@ paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conec
   assert.ok(f, 'el comentario del anuncio se lee');
   assert.equal(f.publicacion_id, 'pg1_anuncio');
   assert.match(f.publicacion, /anuncio/);
-  paso('también lee los comentarios de los anuncios (publicaciones que no salen en la página); sin el permiso, sigue con la página');
+  assert.equal((await uno(`select error from siguelo_redes_cuentas where id = $1`, [fb])).error, null, 'con el permiso, el aviso se va');
+  paso('también lee los comentarios de los anuncios (publicaciones que no salen en la página); sin el permiso, sigue con la página y la cuenta avisa que hay que volver a conectar');
 }
 
 {

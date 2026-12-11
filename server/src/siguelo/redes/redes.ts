@@ -6,7 +6,7 @@ import { describirEstilo } from '../ia/contexto.js';
 import { datosClubParaIA } from '../club/club.js';
 import { negociosDeEmpresa, numerosDeAvisos, telefonoAvisosDe } from '../negocios.js';
 import { datosAulaParaIA } from '../aula/aula.js';
-import { borrar, comentarios, ocultar, responder, type AppMeta, type ComentarioMeta } from './meta.js';
+import { borrar, comentarios, ocultar, problemaAnuncios, responder, type AppMeta, type ComentarioMeta } from './meta.js';
 import type { ComentarioRedRow, CuentaRedRow, IaRow, NegocioRow } from '../tipos.js';
 import { recortarTexto } from '../textos.js';
 
@@ -171,7 +171,11 @@ async function revisarCuenta(x: Vuelta, cuenta: CuentaRedRow): Promise<void> {
   } catch (err) {
     return actualizarCuenta(cuenta, { error: (err as Error).message, revisado_en: new Date().toISOString() });
   }
-  await actualizarCuenta(cuenta, { revisado_en: new Date().toISOString(), error: null });
+  const anuncios = cuenta.red === 'facebook' ? problemaAnuncios(cuenta.externo_id) : null;
+  await actualizarCuenta(cuenta, {
+    revisado_en: new Date().toISOString(),
+    error: anuncios ? `No puede leer los comentarios de los anuncios: vuelve a "Conectar con Facebook" y acepta los permisos de anuncios (${anuncios.slice(0, 200)})` : null,
+  });
   const desde = ms(cuenta.revisado_hasta);
   const propios = new Set([cuenta.externo_id, cuenta.usuario ? `@${cuenta.usuario}` : '']);
   const candidatos = lista.filter((k) => ms(k.publicado_en) > desde && k.texto.trim() && !propios.has(k.autor_id ?? '') && !propios.has(k.autor));
