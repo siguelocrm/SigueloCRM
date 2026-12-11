@@ -1,21 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
-import { MIN } from '../horario.js';
+import { MIN, enFranja } from '../horario.js';
 import { registrar } from '../registro.js';
 import { cambiarEtapa } from '../motor.js';
 import { etapasDelEmbudo } from '../negocios.js';
 import { configClub } from './club.js';
-import { inscripcionesNuevas, type InscripcionClub } from './consultas.js';
+import { comprobantesNuevos, type ComprobanteNuevo } from './consultas.js';
 import { generarPdf, mensajeWhatsapp } from './comprobantePdf.js';
 
-// Inscripciones que registras directo en tu sistema del club (sin pasar por el CRM):
-// cada 3 minutos el CRM pregunta por las nuevas y al papá o mamá le manda, desde el
-// número de su sucursal, el mensaje del club, el comprobante en PDF y el link del grupo.
+// Lo que registras directo en tu sistema del club (inscripciones, renovaciones, pagos de
+// mensualidad o saldo, y compras): cada minuto, de 8:00 a 19:00, el CRM pregunta por los
+// comprobantes nuevos y al papá o mamá le manda, desde el número de su sucursal, el
+// mensaje del club y el comprobante en PDF (al inscribirse por primera vez, también el
+// link del grupo). Lo registrado fuera de ese horario sale a las 8:00 del día siguiente.
 // Solo lo registrado desde que se activó (sección 58), nunca lo anterior. Cada
 // comprobante se manda una sola vez (siguelo_club_enviados), también si vino de una
 // reserva del CRM. Necesita el permiso «Consultas del CRM de WhatsApp» del vendedor.
 
-const CADA_MS = 3 * MIN;
+const CADA_MS = MIN;
+export const HORARIO_AVISOS = { desde: '08:00', hasta: '19:00' }; // cuando atiende el club
 const MARGEN_MS = 15 * MIN; // lo que sube tarde (sin Internet) igual se ve
 const ultima = new Map<string, number>();
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() || 0 : 0);
@@ -84,14 +87,14 @@ async function contactoDe(empresaId: string, telefono: string, nombre: string | 
   return nuevo ?? null;
 }
 
-async function linkDelGrupo(empresaId: string, negocioId: string, c: InscripcionClub): Promise<string | null> {
+async function linkDelGrupo(empresaId: string, negocioId: string, c: ComprobanteNuevo): Promise<string | null> {
   const delClub = c.contenido.sucursal?.grupoWhatsapp?.trim();
   if (delClub) return delClub;
   const { data } = await db.from('siguelo_cursos').select('link_grupo, negocio_id, club, activo').eq('empresa_id', empresaId).eq('club', true);
   return (data || []).find((k) => k.activo && k.link_grupo && k.negocio_id === negocioId)?.link_grupo ?? null;
 }
 
-async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
+async function avisarUna(empresaId: string, c: ComprobanteNuevo): Promise<void> {
   const tutor = c.contenido.tutor;
   const telefono = telefonoDeCelular(tutor?.celular);
   if (telefono.length < 10) return; // sin celular del papá o mamá
@@ -110,7 +113,8 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
     return;
   }
   const contacto = await contactoDe(empresaId, telefono, tutor?.nombre?.trim() || null);
-  const link = renovacion ? null : await linkDelGrupo(empresaId, destino.negocio.id, c);
+  // El link del grupo, solo al inscribirse por primera vez (no en pagos, compras ni renovaciones).
+  const link = c.tipo !== 'inscripcion' || renovacion ? null : await linkDelGrupo(empresaId, destino.negocio.id, c);
   const mensajes: { tipo: 'texto' | 'pdf'; texto: string; pdf?: string }[] = [
     { tipo: 'texto', texto: mensajeWhatsapp(c.contenido) },
     { tipo: 'pdf', texto: `Comprobante ${c.numero}.pdf`, pdf: url },
@@ -126,7 +130,7 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
       linea_id: destino.lineaId,
       telefono,
       origen: 'pago' as const,
-      referencia: 'inscripcion_club',
+      referencia: `${c.tipo}_club`,
       tipo: m.tipo,
       contenido: m.texto,
       media_url: m.pdf ?? null,
@@ -143,7 +147,7 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
     await db.from('siguelo_club_enviados').delete().eq('empresa_id', empresaId).eq('comprobante_id', c.id);
     return;
   }
-  // Ya es alumno: pasa a la etapa ganada (así no le llegan recordatorios de venta).
+  // Ya es del club (o compró): pasa a la etapa ganada (así no le llegan recordatorios de venta).
   let etapa = '';
   if (contacto) {
     const ganada = (await etapasDelEmbudo(empresaId, destino.negocio.embudo_id)).find((e) => e.tipo === 'ganada');
@@ -157,12 +161,13 @@ async function avisarUna(empresaId: string, c: InscripcionClub): Promise<void> {
     empresaId,
     contacto?.id ?? null,
     'pago',
-    `Inscripción registrada en el sistema del club (${c.numero}${nombres ? `, ${nombres}` : ''}): se le mandó el comprobante${link ? ' y el link del grupo' : ''}${etapa}.`,
+    `${c.tipo === 'pago' ? 'Pago registrado' : c.tipo === 'venta' ? 'Compra registrada' : 'Inscripción registrada'} en el sistema del club (${c.numero}${nombres ? `, ${nombres}` : ''}): se le mandó el comprobante${link ? ' y el link del grupo' : ''}${etapa}.`,
   );
 }
 
 let avisoError = 0;
-export async function avisarInscripcionesClub(empresaId: string): Promise<void> {
+export async function avisarInscripcionesClub(empresaId: string, zona = 'America/La_Paz'): Promise<void> {
+  if (!enFranja(Date.now(), { zona, ...HORARIO_AVISOS })) return;
   if (Date.now() - (ultima.get(empresaId) ?? 0) < CADA_MS) return;
   ultima.set(empresaId, Date.now());
   const cfg = await configClub(empresaId);
@@ -177,13 +182,13 @@ export async function avisarInscripcionesClub(empresaId: string): Promise<void> 
   if (!aj.activo) return;
   const ahora = new Date().toISOString();
   const desde = new Date(Math.max(ms(aj.desde), ms(aj.revisado_en) - MARGEN_MS)).toISOString();
-  let lista: InscripcionClub[];
+  let lista: ComprobanteNuevo[];
   try {
-    const r = await inscripcionesNuevas(cfg, desde);
+    const r = await comprobantesNuevos(cfg, desde);
     if (!r) return; // sin el permiso
     lista = r.comprobantes || [];
   } catch (err) {
-    if (Date.now() - avisoError > 30 * MIN) console.error('Club: no se pudieron leer las inscripciones nuevas:', (err as Error).message);
+    if (Date.now() - avisoError > 30 * MIN) console.error('Club: no se pudieron leer los comprobantes nuevos:', (err as Error).message);
     avisoError = Date.now();
     return;
   }
@@ -191,7 +196,7 @@ export async function avisarInscripcionesClub(empresaId: string): Promise<void> 
     try {
       await avisarUna(empresaId, c);
     } catch (err) {
-      console.error(`Club: no se pudo avisar la inscripción ${c.numero}:`, (err as Error).message);
+      console.error(`Club: no se pudo mandar el comprobante ${c.numero}:`, (err as Error).message);
     }
   }
   // Si vinieron 50 (el tope), la próxima vez sigue desde la última que vio.

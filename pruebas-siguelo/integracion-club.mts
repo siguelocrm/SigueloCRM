@@ -28,7 +28,7 @@ const TARIFAS = [
   { id: 't1', nombre: 'Lunes, miércoles y viernes', dias: [1, 3, 5], clases: 12, precios: [180, 299, 380], desde: null, hasta: null, promocion: false },
   { id: 't2', nombre: 'Solo sábados', dias: [6], clases: 4, precios: [100, 150, 200], desde: null, hasta: null, promocion: false },
 ];
-const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], inscripciones: [] as any[] };
+const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], nuevos: [] as any[] };
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
 const resp = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
@@ -73,7 +73,7 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
         return resp(cuerpo.p_celular === '70000009'
           ? { tutor: 'Rosa Quispe', hijos: [{ nombre: 'Leo Quispe', numero: 'Q1-0009', estado: 'activo', sucursal: 'Quillacollo', cursos: [{ curso: 'Ajedrez', sucursal: 'Quillacollo', dias: [1, 3, 5], hora_inicio: '16:00', hora_fin: '17:00', estado: 'saldo', fin: '2027-01-13', saldo: 50 }] }] }
           : { tutor: null, hijos: [] });
-      if (ruta === '/rest/v1/rpc/crm_inscripciones_nuevas') return resp({ comprobantes: club.inscripciones.filter((c) => c.registrado_en >= cuerpo.p_desde) });
+      if (ruta === '/rest/v1/rpc/crm_comprobantes_nuevos') return resp({ comprobantes: club.nuevos.filter((c) => c.registrado_en >= cuerpo.p_desde) });
       if (ruta === '/rest/v1/rpc/crm_verificar_recibo')
         return resp(cuerpo.p_numero === 'Q1-R000777'
           ? { existe: true, numero: 'Q1-R000777', tipo: 'pago', sucursal: 'Quillacollo', emitido_en: '2026-12-01T15:00:00Z', total_pagado: 180, saldo: 0, tutor_celular: '70000011', estudiantes: ['Leo Quispe'], cursos: ['Ajedrez'], anulado: false }
@@ -371,19 +371,23 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
 // ---------- 8. Lo que registras directo en tu sistema: comprobante y link del grupo ----------
 {
   const { avisarInscripcionesClub } = await import(R + 'club/avisos.ts');
-  const consultasDe = () => club.consultas.filter((q) => q.fn === 'crm_inscripciones_nuevas').length;
+  // Solo trabaja de 8:00 a 19:00 (La Paz, UTC−4): el reloj va a las próximas 10:00.
+  const horaLP = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/La_Paz', hour: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora)));
+  const hastaLas = (h: number) => { while (horaLP() !== h) avanzar(30 * MIN); reloj.ahora -= reloj.ahora % (60 * MIN); };
+  hastaLas(10);
+  const consultasDe = () => club.consultas.filter((q) => q.fn === 'crm_comprobantes_nuevos').length;
   // Algo registrado ANTES de activarlo no se manda.
   const inscripcion = (id: string, numero: string, sucursal: string, tutor: { nombre: string; celular: string } | null, estudiante: string) => ({
     id, numero, tipo: 'inscripcion', branch_id: sucursal, emitido_en: iso(reloj.ahora), registrado_en: iso(reloj.ahora),
     contenido: { version: 1, tipo: 'inscripcion', numero, emitidoEn: iso(reloj.ahora), sucursal: { nombre: sucursal === 'suc-quilla' ? 'Quillacollo' : 'Cercado', direccion: null, whatsapp: null, telefonos: [], grupoWhatsapp: sucursal === 'suc-quilla' ? 'https://chat.whatsapp.com/GRUPO-QUILLA' : null }, cobradoPor: 'Secretaria Ficticia', metodo: 'efectivo', tutor, lineas: [linea(estudiante)], totalPagado: 180, saldoTotal: 0 },
   });
-  club.inscripciones.push(inscripcion('00000000-0000-4000-8000-000000000600', 'Q1-R000600', 'suc-quilla', { nombre: 'Papá Antiguo', celular: '70000020' }, 'Niño Antiguo'));
+  club.nuevos.push(inscripcion('00000000-0000-4000-8000-000000000600', 'Q1-R000600', 'suc-quilla', { nombre: 'Papá Antiguo', celular: '70000020' }, 'Niño Antiguo'));
   avanzar(1_000);
   await avisarInscripcionesClub(empresa);
   assert.equal(consultasDe(), 0, 'la primera vez solo anota desde cuándo mira');
 
   avanzar(MIN);
-  club.inscripciones.push(
+  club.nuevos.push(
     inscripcion('00000000-0000-4000-8000-000000000601', 'Q1-R000601', 'suc-quilla', { nombre: 'Gina Torrico', celular: '70000021' }, 'Pablo Torrico'),
     inscripcion('00000000-0000-4000-8000-000000000602', 'C1-R000602', 'suc-cercado', { nombre: 'Hugo Paz', celular: '70000022' }, 'Sara Paz'),
     inscripcion('00000000-0000-4000-8000-000000000603', 'Q1-R000603', 'suc-quilla', null, 'Alumno Sin Tutor'),
@@ -414,7 +418,7 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   assert.equal(consultasDe(), 2);
   assert.equal(a('59170000021').length, 3, 'cada comprobante se manda una sola vez');
   // Gina renueva al mes siguiente: comprobante sí, el link del grupo ya no.
-  club.inscripciones.push(inscripcion('00000000-0000-4000-8000-000000000604', 'Q1-R000604', 'suc-quilla', { nombre: 'Gina Torrico', celular: '70000021' }, 'Pablo Torrico'));
+  club.nuevos.push(inscripcion('00000000-0000-4000-8000-000000000604', 'Q1-R000604', 'suc-quilla', { nombre: 'Gina Torrico', celular: '70000021' }, 'Pablo Torrico'));
   avanzar(3 * MIN);
   await avisarInscripcionesClub(empresa);
   await salida();
@@ -422,7 +426,42 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   assert.equal(renovo.length, 2, JSON.stringify(renovo));
   assert.match(renovo[0].texto, /Q1-R000604/);
   assert.match(renovo[1].documento, /Comprobante-Q1-R000604\.pdf$/);
-  paso('lo que registras directo en tu sistema: al papá o mamá le llega su comprobante en PDF y el link del grupo, desde el número de su sucursal, una sola vez (al renovar, sin repetir el link)');
+
+  // Pagos (mensualidad, completar un saldo) y compras: comprobante sí, link del grupo no.
+  const comoTipo = (x: any, tipo: string) => ({ ...x, tipo, contenido: { ...x.contenido, tipo } });
+  club.nuevos.push(
+    comoTipo(inscripcion('00000000-0000-4000-8000-000000000605', 'Q1-R000605', 'suc-quilla', { nombre: 'Iván Soria', celular: '70000023' }, 'Leo Soria'), 'pago'),
+    comoTipo(inscripcion('00000000-0000-4000-8000-000000000606', 'Q1-R000606', 'suc-quilla', { nombre: 'Julia Vega', celular: '70000024' }, 'Mia Vega'), 'venta'),
+  );
+  avanzar(MIN);
+  await avisarInscripcionesClub(empresa);
+  await salida();
+  for (const [tel, num] of [['59170000023', 'Q1-R000605'], ['59170000024', 'Q1-R000606']]) {
+    const m = a(tel);
+    assert.equal(m.length, 2, JSON.stringify(m));
+    assert.match(m[0].texto, new RegExp(num));
+    assert.match(m[1].documento, new RegExp(`Comprobante-${num}\\.pdf$`));
+  }
+  const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Pago registrado%' or texto like 'Compra registrada%' order by texto`)).rows.map((r: any) => r.texto);
+  assert.equal(notas.length, 2, JSON.stringify(notas));
+
+  // Fuera del horario no consulta; lo registrado de noche sale a las 8:00 del día siguiente.
+  hastaLas(19);
+  const consultasAntes = consultasDe();
+  club.nuevos.push(inscripcion('00000000-0000-4000-8000-000000000607', 'Q1-R000607', 'suc-quilla', { nombre: 'Rosa Mamani', celular: '70000025' }, 'Tito Mamani'));
+  avanzar(30 * MIN);
+  await avisarInscripcionesClub(empresa);
+  hastaLas(7);
+  avanzar(59 * MIN);
+  await avisarInscripcionesClub(empresa);
+  assert.equal(consultasDe(), consultasAntes, 'de 19:00 a 8:00 no consulta nada');
+  assert.equal(a('59170000025').length, 0);
+  avanzar(MIN); // 8:00
+  await avisarInscripcionesClub(empresa);
+  await salida();
+  assert.equal(consultasDe(), consultasAntes + 1);
+  assert.equal(a('59170000025').length, 3, 'lo de la noche le llega a las 8:00, con el link del grupo');
+  paso('lo que registras directo en tu sistema (inscripciones, pagos y compras): al papá o mamá le llega su comprobante en PDF (y al inscribirse, el link del grupo), desde el número de su sucursal, una sola vez, de 8:00 a 19:00');
 }
 
 // ---------- 9. Sin el permiso «Consultas del CRM», el CRM sigue como antes ----------

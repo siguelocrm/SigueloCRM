@@ -82,9 +82,9 @@ export async function familiaPorCelular(cfg: ConfigClub, celular: string): Promi
 export const comprobantesPorCelular = (cfg: ConfigClub, celular: string, desde: string) =>
   consultar<ComprobantesClub>(cfg, 'crm_comprobantes_por_celular', { p_celular: celular, p_desde: desde });
 
-export type InscripcionClub = ComprobanteClub & { branch_id: string; registrado_en: string };
-export const inscripcionesNuevas = (cfg: ConfigClub, desde: string) =>
-  consultar<{ comprobantes: InscripcionClub[] }>(cfg, 'crm_inscripciones_nuevas', { p_desde: desde });
+export type ComprobanteNuevo = ComprobanteClub & { branch_id: string; registrado_en: string };
+export const comprobantesNuevos = (cfg: ConfigClub, desde: string) =>
+  consultar<{ comprobantes: ComprobanteNuevo[] }>(cfg, 'crm_comprobantes_nuevos', { p_desde: desde });
 
 export const verificarRecibo = (cfg: ConfigClub, numero: string) => consultar<ReciboClub>(cfg, 'crm_verificar_recibo', { p_numero: numero });
 

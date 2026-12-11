@@ -121,8 +121,8 @@ async function vueltaDeSalida(): Promise<void> {
 // por leer de nuevo, datos que esperan, reservas del club); todas, cada 10 minutos (respaldo).
 let pagosTodos = 0;
 async function vueltaDePagos(): Promise<void> {
-  // Inscripciones registradas en tu sistema del club: comprobante y link del grupo (cada 3 min).
-  for (const c of await empresasConIA()) await avisarInscripcionesClub(c.ia.empresa_id).catch((err) => console.error('Club:', (err as Error).message));
+  // Lo registrado en tu sistema del club: comprobante (y link del grupo) cada minuto, de 8:00 a 19:00.
+  for (const c of await empresasConIA()) await avisarInscripcionesClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club:', (err as Error).message));
   const todas = Date.now() - pagosTodos >= PAGOS_TODOS_MS;
   let conAlgo: Set<string> | null = null;
   if (!todas) {
