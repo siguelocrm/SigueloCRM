@@ -9,7 +9,7 @@ import { contactoDe, lineaDeSucursal, telefonoDeCelular } from './avisos.js';
 // que debe tiene clase, al papá o mamá le llega, desde el número de su sucursal, un mensaje
 // amable recordándole el saldo y que puede completarlo en oficinas o el día de su clase.
 // Sale antes de la primera clase de ese día (ver horaDeEnvio) y se repite cada día de clase
-// hasta que pague. Quién debe y cuándo tiene clase lo dice tu sistema del club
+// hasta que pague (quien se inscribe hoy con saldo, desde su siguiente clase). Quién debe y cuándo tiene clase lo dice tu sistema del club
 // (crm_saldos_del_dia, con el permiso «Consultas del CRM»): no cuenta feriados, cursos
 // congelados ni dados de baja. Un solo mensaje por familia y día (siguelo_ia_salida,
 // referencia saldo_club:fecha:sucursal). Se activa con la sección 59 del SQL
