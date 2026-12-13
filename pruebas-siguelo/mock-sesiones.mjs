@@ -30,3 +30,10 @@ export function obtenerSesion(lineaId) {
   // linea.apagadas = [ids]: solo esos números están desconectados.
   return linea.activa && !(linea.apagadas || []).includes(lineaId) ? { sock: sock(lineaId), estado: 'activo', qrDataUrl: null } : undefined;
 }
+
+// Dónde estaría la sesión guardada (para "¿está vinculado?"): una carpeta temporal por número.
+import os from 'node:os';
+import path from 'node:path';
+export function carpetaAuth(lineaId) {
+  return path.join(os.tmpdir(), 'siguelo-pruebas-auth', lineaId);
+}

@@ -227,12 +227,12 @@ async function responderFila(c: NonNullable<Awaited<ReturnType<typeof configDeEm
   st.activo = false;
 }
 
-export async function ponerseAlDia(empresaId: string, lineaId: string | null): Promise<{ ok: boolean; mensaje: string }> {
+export async function ponerseAlDia(empresaId: string, lineaId: string | null, dias?: number): Promise<{ ok: boolean; mensaje: string }> {
   const c = await configDeEmpresa(empresaId);
   if (!c) return { ok: false, mensaje: 'Falta la clave de OpenAI (IA → Ajustes).' };
   const filas = alDia.get(empresaId) ?? new Map<string, ProgresoAlDia>();
   alDia.set(empresaId, filas);
-  const chats = await chatsSinRespuesta(empresaId, lineaId);
+  const chats = await chatsSinRespuesta(empresaId, lineaId, dias);
   const porLinea = new Map<string, ChatSinRespuesta[]>();
   for (const ch of chats) porLinea.set(ch.linea_id, [...(porLinea.get(ch.linea_id) ?? []), ch]);
   // Los números que ya están respondiendo siguen con lo suyo.

@@ -1,8 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { supabase } from '../supabase/client.js';
 import { iniciarConexion } from '../whatsapp/conexion.js';
-import { carpetaAuth, obtenerSesion } from '../whatsapp/sesiones.js';
+import { obtenerSesion } from '../whatsapp/sesiones.js';
+import { estaVinculada } from './vinculada.js';
 
 // Vigía de las conexiones de WhatsApp (SígueloCRM). Si un número se cae (sin
 // internet un rato, WhatsApp reiniciando sus servidores...) el CRM reintenta 5
@@ -15,19 +14,7 @@ import { carpetaAuth, obtenerSesion } from '../whatsapp/sesiones.js';
 const CADA_MS = 2 * 60_000;
 const ENTRE_LINEAS_MS = 20_000;
 
-// ¿La sesión guardada en disco ya está vinculada a una cuenta de WhatsApp?
-export function estaVinculada(lineaId: string): boolean {
-  // creds.json.bak es el respaldo que guarda auth-state.ts si creds.json se rompe.
-  for (const archivo of ['creds.json', 'creds.json.bak']) {
-    try {
-      const creds = JSON.parse(fs.readFileSync(path.join(carpetaAuth(lineaId), archivo), 'utf-8'));
-      if (creds?.me?.id) return true;
-    } catch {
-      // sigue con el respaldo
-    }
-  }
-  return false;
-}
+export { estaVinculada };
 
 // Un número vinculado que se quedó "conectando" (sin QR ni código a la vista) más de este rato: la
 // reconexión se trabó (WhatsApp no contestó ni para abrir ni para cerrar). Antes quedaba así para siempre:

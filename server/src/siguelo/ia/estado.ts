@@ -2,6 +2,7 @@ import { db } from '../db.js';
 import { HORA, enFranja } from '../horario.js';
 import { negocioDeLinea, olvidarNegocios, telefonoAvisosDe } from '../negocios.js';
 import { obtenerSesion } from '../../whatsapp/sesiones.js';
+import { estaVinculada } from '../vinculada.js';
 
 // "¿Por qué no responde?": revisa todo lo que puede dejar a la IA sin responder,
 // en general y número por número (conectado, con su negocio, con información).
@@ -67,8 +68,10 @@ export async function estadoIA(empresaId: string): Promise<EstadoIA> {
     r.push(
       sesion?.estado === 'activo'
         ? { ok: true, titulo: 'Conectado a WhatsApp' }
-        : sesion?.estado === 'conectando' && !sesion.qrDataUrl && !sesion.codigo
-          ? { ok: false, titulo: 'Reconectándose a WhatsApp', detalle: 'Mientras tanto no entran ni salen mensajes. Si en unos 5 minutos no se arregla, el CRM lo vuelve a intentar solo; si sigue igual, reconéctalo en Administrar → Conexiones.' }
+        : (sesion?.estado === 'conectando' && !sesion.qrDataUrl && !sesion.codigo) || (!sesion && estaVinculada(l.id))
+          ? // Sin sesión pero vinculado: pasa unos minutos después de cada actualización del CRM (el servidor se
+            // reinicia y reconecta los números de a uno). En Conexiones sigue diciendo "Conectado".
+            { ok: false, titulo: 'Reconectándose a WhatsApp', detalle: 'Pasa unos minutos cada vez que el CRM se actualiza o se cae la conexión: lo vuelve a conectar solo. Mientras tanto no entran ni salen mensajes (llegan cuando vuelve). Si en unos 5 minutos sigue así, reconéctalo en Administrar → Conexiones.' }
           : { ok: false, titulo: 'No está conectado a WhatsApp', detalle: 'No entran ni salen mensajes. Reconéctalo en Administrar → Conexiones.' },
     );
     const negocio = await negocioDeLinea(l.id);

@@ -1,22 +1,37 @@
 import { db, porGrupos, todas } from '../db.js';
 
-// "Ponerse al día" (IA → Resumen): los chats donde el cliente fue el último en escribir, en las
-// últimos 4 días, y nadie le contestó. Pasa cuando el número estuvo desconectado o restringido por
+// "Ponerse al día" (IA → Resumen): los chats donde el cliente fue el último en escribir, en los
+// últimos días (4 por defecto; se puede elegir hasta 30), y nadie le contestó. Pasa cuando el número estuvo desconectado o restringido por
 // WhatsApp: al volver, esos mensajes ya tienen más de 2 horas y la IA no los responde sola. Con el
 // botón, la IA los lee uno por uno, despacio, con todos sus frenos de siempre (chat con la IA
 // apagada, "Venta perdida", pago en curso...) menos el de las 2 horas. Solo responde chats que ya
 // existen: eso WhatsApp lo permite aunque el número esté restringido. Los que no hay que responder (Venta
 // perdida, IA apagada en el chat) y los que ya revisó sin responder no aparecen hasta que el cliente escriba otra vez.
 
-export const VENTANA_AL_DIA_MS = 4 * 24 * 60 * 60_000;
+const DIA_MS = 24 * 60 * 60_000;
+export const VENTANA_AL_DIA_MS = 4 * DIA_MS;
+// Cuántos días para atrás se puede revisar (la página ofrece 4, 7, 15 y 30).
+export const MAX_DIAS_AL_DIA = 30;
+export const diasAlDia = (v: unknown): number => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, MAX_DIAS_AL_DIA) : VENTANA_AL_DIA_MS / DIA_MS;
+};
 
 export type ChatSinRespuesta = { conversacion_id: string; linea_id: string; telefono: string; nombre: string | null; ultimo: string };
+// Los que el cliente escribió último pero no entran en la lista, por número (para que la página explique
+// por qué en la Bandeja ves más "sin responder").
+export type Apartados = { perdida: number; apagada: number; revisados: number; en_camino: number };
 
-export async function chatsSinRespuesta(empresaId: string, lineaId: string | null): Promise<ChatSinRespuesta[]> {
+export async function chatsSinRespuesta(empresaId: string, lineaId: string | null, dias?: number): Promise<ChatSinRespuesta[]> {
+  return (await revisarSinRespuesta(empresaId, lineaId, dias)).chats;
+}
+
+export async function revisarSinRespuesta(empresaId: string, lineaId: string | null, dias?: number): Promise<{ chats: ChatSinRespuesta[]; apartados: Record<string, Apartados> }> {
+  const apartados: Record<string, Apartados> = {};
   const { data: lineas } = await db.from('lineas_whatsapp').select('id').eq('empresa_id', empresaId);
   const ids = (lineas || []).map((l) => l.id).filter((id) => !lineaId || id === lineaId);
-  if (!ids.length) return [];
-  const desde = new Date(Date.now() - VENTANA_AL_DIA_MS).toISOString();
+  if (!ids.length) return { chats: [], apartados };
+  const desde = new Date(Date.now() - diasAlDia(dias) * DIA_MS).toISOString();
   const chats = await todas((d, h) =>
     db.from('conversaciones').select('id, linea_id, contacto_telefono, contacto_nombre').in('linea_id', ids).gte('ultima_actividad', desde).order('id').range(d, h),
   );
@@ -26,7 +41,6 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
   const conv = new Map(chats.map((cv) => [cv.id, cv] as const));
   const delCliente = await mensajesDe([...conv.keys()], desde, 'cliente');
   const ultimoCliente = new Map<string, string>();
-  const ms = (iso: string | undefined) => (iso ? new Date(iso).getTime() : 0);
   for (const m of delCliente) if (ms(m.creado_en) > ms(ultimoCliente.get(m.conversacion_id))) ultimoCliente.set(m.conversacion_id, m.creado_en);
   // Un mensaje nuestro que no se entregó (por ejemplo, mandado al ID interno de WhatsApp como si fuera un
   // teléfono) no cuenta como respuesta: el cliente sigue esperando.
@@ -44,7 +58,7 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
     const cv = conv.get(id)!;
     lista.push({ conversacion_id: id, linea_id: cv.linea_id, telefono: cv.contacto_telefono, nombre: cv.contacto_nombre, ultimo });
   }
-  if (!lista.length) return [];
+  if (!lista.length) return { chats: [], apartados };
   // Sin los que ya tienen una respuesta de la IA esperando para salir (o tu aprobación).
   const enCamino = await porGrupos(
     lista.map((x) => x.conversacion_id),
@@ -67,15 +81,25 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
   const lectura = new Map(lecturas.map((l) => [l.conversacion_id, l] as const));
   const enPerdida = new Set((perdidas || []).map((e) => e.id));
   const perdidos = new Set(contactos.filter((c) => c.etapa_id && enPerdida.has(c.etapa_id)).map((c) => c.telefono));
-  const noVa = (x: ChatSinRespuesta) => {
+  const motivo = (x: ChatSinRespuesta): keyof Apartados | null => {
+    if (yaVan.has(x.conversacion_id)) return 'en_camino';
+    if (perdidos.has(x.telefono)) return 'perdida';
     const l = lectura.get(x.conversacion_id);
-    if (l?.sin_respuestas || perdidos.has(x.telefono)) return true;
+    if (l?.sin_respuestas) return 'apagada';
     const revisado = Number(l?.avisado?.al_dia || 0);
-    return revisado > 0 && revisado >= new Date(x.ultimo).getTime();
+    return revisado > 0 && revisado >= ms(x.ultimo) ? 'revisados' : null;
   };
+  const quedan: ChatSinRespuesta[] = [];
+  for (const x of lista) {
+    const m = motivo(x);
+    if (!m) quedan.push(x);
+    else (apartados[x.linea_id] ??= { perdida: 0, apagada: 0, revisados: 0, en_camino: 0 })[m]++;
+  }
   // Primero los que esperan hace más.
-  return lista.filter((x) => !yaVan.has(x.conversacion_id) && !noVa(x)).sort((a, b) => new Date(a.ultimo).getTime() - new Date(b.ultimo).getTime());
+  return { chats: quedan.sort((a, b) => ms(a.ultimo) - ms(b.ultimo)), apartados };
 }
+
+const ms = (iso: string | undefined) => (iso ? new Date(iso).getTime() : 0);
 
 type MensajeCorto = { conversacion_id: string; creado_en: string; estado_entrega?: string | null };
 

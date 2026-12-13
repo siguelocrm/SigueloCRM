@@ -3,14 +3,29 @@ import { MessageSquareReply, Square } from 'lucide-react';
 import { llamarBackend } from '../../lib/backend';
 import { TEXTO_PRIMARIO, TEXTO_SECUNDARIO, TEXTO_TERCIARIO } from '../../lib/tema';
 import { Boton, Tarjeta, useToast } from '../../components/ui';
+import { claseCampo, estiloCampo } from '../seguimiento/estilos';
 
 // "Ponerse al día" (server/src/siguelo/ia/alDia.ts): cuando un número estuvo desconectado o
 // restringido por WhatsApp, los mensajes que llegaron mientras tanto tienen más de 2 horas y la IA
-// no los responde sola. Aquí ves cuántos chats quedaron sin respuesta en cada número (últimos 4 días) y
+// no los responde sola. Aquí ves cuántos chats quedaron sin respuesta en cada número (4 a 30 días) y
 // la IA los responde despacio: cada número con su propia fila, a la vez, de 45 a 90 s entre chat y chat.
 
 type Historial = { vinculado: string | null; lotes: number; recibidos: number; enVentana: number; guardados: number; yaEstaban: number; sinTexto: number; errores: number; primerError: string | null; procesando: boolean; hechos: number; ultimo: string | null };
-type Numero = { id: string; nombre: string; pendientes: number; conectado?: boolean; historial?: Historial | null };
+type Apartados = { perdida: number; apagada: number; revisados: number; en_camino: number };
+type Numero = { id: string; nombre: string; pendientes: number; apartados?: Apartados | null; conectado?: boolean; historial?: Historial | null };
+
+// Cuántos días para atrás revisa (el servidor acepta hasta 30).
+const OPCIONES_DIAS = [4, 7, 15, 30];
+// Por qué un chat que en la Bandeja sale "sin responder" no está en la lista.
+function textoApartados(a: Apartados): string {
+  const partes = [
+    a.revisados && `${a.revisados} que la IA ya revisó y no vio qué responder (vuelven si el cliente escribe otra vez)`,
+    a.perdida && `${a.perdida} en "Venta perdida"`,
+    a.apagada && `${a.apagada} con la IA apagada en ese chat`,
+    a.en_camino && `${a.en_camino} con una respuesta de la IA esperando salir o tu aprobación`,
+  ].filter(Boolean);
+  return partes.join(', ');
+}
 
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : '');
 // Qué pasó con el historial que WhatsApp manda al vincular el número (para saber si trajo lo atrasado).
@@ -31,15 +46,19 @@ export default function PonerseAlDia() {
   const [numeros, setNumeros] = useState<Numero[] | null>(null);
   const [progreso, setProgreso] = useState<Progreso[]>([]);
   const [revisando, setRevisando] = useState(false);
+  const [dias, setDias] = useState(4);
+  // Los días con los que se contó la lista que estás viendo ("responder" usa los mismos).
+  const [diasLista, setDiasLista] = useState(4);
 
   const revisar = useCallback(async () => {
     setRevisando(true);
-    const r = await llamarBackend('/siguelo/ia/al-dia/revisar', {}).catch(() => ({ ok: false, data: null, error: 'No hay conexión con el servidor del CRM.' }));
+    const r = await llamarBackend('/siguelo/ia/al-dia/revisar', { dias }).catch(() => ({ ok: false, data: null, error: 'No hay conexión con el servidor del CRM.' }));
     setRevisando(false);
     if (!r.ok) return toast(r.error || 'No se pudo revisar.', 'error');
     setNumeros(r.data.numeros);
+    setDiasLista(r.data.dias ?? dias);
     setProgreso(r.data.progreso ?? []);
-  }, [toast]);
+  }, [toast, dias]);
 
   const activos = progreso.filter((p) => p.activo);
   const hayActivos = activos.length > 0;
@@ -66,7 +85,7 @@ export default function PonerseAlDia() {
     const minutos = Math.ceil((mayor * 70) / 60);
     const texto = lista.length > 1 ? `${cuantos} chats de ${lista.length} números (cada número con su propia fila, a la vez)` : `${cuantos} ${cuantos === 1 ? 'chat' : 'chats'}${n ? ` de ${n.nombre}` : ''}`;
     if (!window.confirm(`La IA va a leer y responder ${texto}, uno por uno en cada número (tarda unos ${minutos} min). Solo responde a quien te escribió y no le contestaron. ¿Seguimos?`)) return;
-    const r = await llamarBackend('/siguelo/ia/al-dia', { linea_id: n?.id ?? null });
+    const r = await llamarBackend('/siguelo/ia/al-dia', { linea_id: n?.id ?? null, dias: diasLista });
     if (!r.ok) return toast(r.error || 'No se pudo empezar.', 'error');
     toast(r.data.mensaje, 'ok');
     actualizar();
@@ -87,9 +106,16 @@ export default function PonerseAlDia() {
         <div className="flex-1 min-w-[200px]">
           <div className="text-[13.5px] font-semibold" style={{ color: TEXTO_PRIMARIO }}>Chats que quedaron sin respuesta</div>
           <div className="text-[12px]" style={{ color: TEXTO_TERCIARIO }}>
-            Si un número estuvo desconectado o restringido, la IA no responde sola los mensajes de hace más de 2 horas. Aquí ves los de los últimos 4 días y los responde despacio: cada número con su propia fila, a la vez.
+            Si un número estuvo desconectado o restringido, la IA no responde sola los mensajes de hace más de 2 horas. Elige cuántos días para atrás revisar y los responde despacio: cada número con su propia fila, a la vez.
           </div>
         </div>
+        <select value={dias} onChange={(e) => setDias(Number(e.target.value))} disabled={revisando} className={`${claseCampo} text-[12.5px]`} style={{ ...estiloCampo, height: 32 }} aria-label="Cuántos días para atrás">
+          {OPCIONES_DIAS.map((d) => (
+            <option key={d} value={d}>
+              Últimos {d} días
+            </option>
+          ))}
+        </select>
         <Boton tamano="sm" onClick={revisar} disabled={revisando}>
           {revisando ? 'Revisando…' : numeros ? 'Revisar de nuevo' : 'Revisar'}
         </Boton>
@@ -133,7 +159,7 @@ export default function PonerseAlDia() {
         ))}
       {numeros && (
         total === 0 ? (
-          <span className="text-[12.5px]" style={{ color: TEXTO_SECUNDARIO }}>No hay chats esperando respuesta en los últimos 4 días.</span>
+          <span className="text-[12.5px]" style={{ color: TEXTO_SECUNDARIO }}>No hay chats esperando respuesta en los últimos {diasLista} días.</span>
         ) : (
           <div className="flex flex-wrap gap-2">
             {numeros.filter((n) => n.pendientes > 0).map((n) => (
@@ -146,6 +172,18 @@ export default function PonerseAlDia() {
             )}
           </div>
         )
+      )}
+      {(numeros || [])
+        .filter((n) => n.apartados && textoApartados(n.apartados))
+        .map((n) => (
+          <span key={`a-${n.id}`} className="text-[12px]" style={{ color: TEXTO_TERCIARIO }}>
+            <b>{n.nombre}</b> también tiene, sin responder pero fuera de la lista: {textoApartados(n.apartados!)}.
+          </span>
+        ))}
+      {numeros && (
+        <span className="text-[11.5px]" style={{ color: TEXTO_TERCIARIO }}>
+          En la Bandeja, "sin responder" cuenta todos los chats donde el cliente escribió último, de cualquier fecha. Aquí solo los de los últimos {diasLista} días: para ver más, elige más días y vuelve a revisar.
+        </span>
       )}
     </Tarjeta>
   );

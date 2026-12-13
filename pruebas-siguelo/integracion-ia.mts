@@ -483,6 +483,24 @@ assert.ok(est.numeros.find((n: any) => n.nombre === 'Quillacollo')!.revisiones.e
 assert.equal(est.listo, true);
 paso('"¿Por qué no responde?" revisa el modo, el horario, la espera y cada número (conectado, negocio, información)');
 
+// Un número vinculado que todavía no tiene sesión (el CRM se acaba de actualizar y los reconecta de a uno):
+// "Reconectándose", no "No está conectado" (en Conexiones dice "Conectado" y confundía).
+{
+  const ses = await import(new URL('./mock-sesiones.mjs', import.meta.url).href);
+  const fsx = await import('node:fs');
+  const pathx = await import('node:path');
+  ses.linea.apagadas = [L1];
+  const revQuilla = async () => (await estadoIA(empresa)).numeros.find((n: any) => n.nombre === 'Quillacollo')!.revisiones[0].titulo;
+  assert.equal(await revQuilla(), 'No está conectado a WhatsApp', 'sin sesión guardada: hay que reconectarlo a mano');
+  const dir = ses.carpetaAuth(L1);
+  fsx.mkdirSync(dir, { recursive: true });
+  fsx.writeFileSync(pathx.join(dir, 'creds.json'), JSON.stringify({ me: { id: '59171111111:1@s.whatsapp.net' } }));
+  assert.equal(await revQuilla(), 'Reconectándose a WhatsApp', 'vinculado, esperando su turno para reconectarse');
+  fsx.rmSync(dir, { recursive: true, force: true });
+  ses.linea.apagadas = [];
+}
+paso('"¿Por qué no responde?": un número vinculado que todavía no volvió (después de actualizar el CRM) dice "Reconectándose"');
+
 // ---------- La IA dice que no puede responder (ej. "¿dónde queda?" sin dirección): nunca queda en silencio ----------
 await pg.query(`update siguelo_ia set si_no_sabe = 'espera', texto_espera = 'Déjame consultarlo y te respondo en un momento 🙏', avisos = jsonb_set(avisos, '{telefono}', '"59179999999"') where empresa_id = $1`, [empresa]);
 const nora = await chat(L1, '59170000035', 'Nora');
@@ -933,11 +951,23 @@ paso('ponerse al día: responde lo que quedó sin respuesta (más de 2 horas), c
   const nombres = lista.map((x: any) => x.nombre).sort();
   assert.deepEqual(nombres, ['Masivo 1', 'Masivo 2', 'Masivo 250', 'Masivo 3', 'Masivo 4', 'Masivo 5', 'Masivo 7', 'Masivo 8'], 'solo los que escribieron después del masivo y no les respondimos');
   assert.ok(lista.every((x: any) => x.linea_id === L4 && x.telefono.startsWith('5917100')), 'con su número y su teléfono');
+  // Más días para atrás: uno que escribió hace 10 días solo aparece al pedir 15; y por qué quedan fuera otros.
+  const { revisarSinRespuesta } = await import(R + 'ia/alDia.ts');
+  const viejo = await idDeMasivo(300);
+  await pg.query(`insert into mensajes (conversacion_id, remitente, contenido, creado_en) values ($1, 'cliente', '¿Hay cupos?', $2)`, [viejo, iso(reloj.ahora - 10 * 24 * 60 * MIN)]);
+  await pg.query(`update conversaciones set ultima_actividad = $2 where id = $1`, [viejo, iso(reloj.ahora - 10 * 24 * 60 * MIN)]);
+  await pg.query(`delete from mensajes where conversacion_id = $1 and remitente = 'agente'`, [viejo]);
+  assert.ok(!(await chatsSinRespuesta(empresa, L4)).some((x: any) => x.conversacion_id === viejo), 'con 4 días no aparece');
+  assert.ok((await chatsSinRespuesta(empresa, L4, 15)).some((x: any) => x.conversacion_id === viejo), 'con 15 días sí');
+  await pg.query(`insert into siguelo_ia_lecturas (conversacion_id, empresa_id, linea_id, sin_respuestas) values ($1, $2, $3, true)`, [await idDeMasivo(1), empresa, L4]);
+  const rev = await revisarSinRespuesta(empresa, L4, 99);
+  assert.equal(rev.chats.length, 8, 'más de 30 días se toma como 30; Masivo 1 queda fuera (IA apagada) y entra el de hace 10 días');
+  assert.deepEqual(rev.apartados[L4], { perdida: 0, apagada: 1, revisados: 0, en_camino: 0 }, 'dice por qué quedó fuera');
   // Se limpia para que no cuente en las pruebas que siguen.
   await pg.query(`delete from conversaciones where linea_id = $1`, [L4]);
   await pg.query(`delete from lineas_whatsapp where id = $1`, [L4]);
 }
-paso('ponerse al día con cientos de chats de un masivo: encuentra solo los que escribieron después (rápido, de a muchos chats por pedido)');
+paso('ponerse al día con cientos de chats de un masivo: encuentra solo los que escribieron después (rápido); se puede ir hasta 30 días atrás y dice por qué otros quedan fuera');
 
 // "Todos": cada número con su propia fila, a la vez (uno con muchos no deja a otro para el final).
 const { ponerseAlDia, progresoAlDia, PAUSA_AL_DIA_MS } = await import(R + 'index.ts');
