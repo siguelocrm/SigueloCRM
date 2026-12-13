@@ -228,7 +228,7 @@ async function avisar(x: Vuelta, pago: PagoRow, texto: string): Promise<void> {
   await db.from('siguelo_ia_salida').insert({
     empresa_id: x.c.ia.empresa_id,
     contacto_id: pago.contacto_id,
-    linea_id: av.linea_id || pago.linea_id,
+    linea_id: pago.linea_id,
     telefono: tel,
     origen: 'aviso',
     referencia: 'pago',

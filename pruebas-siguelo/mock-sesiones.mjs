@@ -27,5 +27,6 @@ const sock = (lineaId) => ({
 });
 
 export function obtenerSesion(lineaId) {
-  return linea.activa ? { sock: sock(lineaId), estado: 'activo', qrDataUrl: null } : undefined;
+  // linea.apagadas = [ids]: solo esos números están desconectados.
+  return linea.activa && !(linea.apagadas || []).includes(lineaId) ? { sock: sock(lineaId), estado: 'activo', qrDataUrl: null } : undefined;
 }

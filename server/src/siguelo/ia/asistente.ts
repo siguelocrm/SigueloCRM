@@ -59,6 +59,7 @@ export type Estado = {
   configs: EtapaConfigRow[];
   ajustes: AjustesRow | null;
   ia: IaRow;
+  lineas: { id: string; nombre: string }[]; // los números de WhatsApp (para "avisos_desde")
 };
 
 function describirSecuencia(cual: 'recordatorios' | 'reactivacion', s: Secuencia | null | undefined): string {
@@ -189,7 +190,7 @@ ${lineasEtapa.join('\n') || '(sin etapas)'}
 NEGOCIOS (id: datos):
 ${lineasNegocio.join('\n') || '(sin negocios: todos los números trabajan igual)'}
 
-IA: ${ia.activa ? 'activa' : 'apagada'}; clave de OpenAI ${ia.clave_final ? 'guardada' : 'sin guardar'}; modo ${ia.modo}; modelo ${ia.modelo}; estilo: ${describirEstilo(ia.estilo)}; firma "${ia.firma}"; instrucciones "${recortar(ia.instrucciones, 400)}"; responde de ${ia.desde} a ${ia.hasta}; máximo ${ia.max_respuestas_dia} respuestas por día y ${ia.max_por_cliente_dia} por cliente; avisos a tu WhatsApp: ${ia.avisos?.activo ? `sí, al ${ia.avisos.telefono}` : 'no'}; acciones: mueve de etapa según la conversación ${ia.acciones?.mover_etapa ? 'sí' : 'NO'}, pasa a perdida al que no quiere más ${ia.acciones?.no_quiere_mas ? 'sí' : 'NO'}, usa respuestas rápidas ${ia.acciones?.respuestas_rapidas ? 'sí' : 'no'}, invita a grupos ${ia.acciones?.grupos ? 'sí' : 'no'}.
+IA: ${ia.activa ? 'activa' : 'apagada'}; clave de OpenAI ${ia.clave_final ? 'guardada' : 'sin guardar'}; modo ${ia.modo}; modelo ${ia.modelo}; estilo: ${describirEstilo(ia.estilo)}; firma "${ia.firma}"; instrucciones "${recortar(ia.instrucciones, 400)}"; responde de ${ia.desde} a ${ia.hasta}; máximo ${ia.max_respuestas_dia} respuestas por día y ${ia.max_por_cliente_dia} por cliente; avisos a tu WhatsApp: ${ia.avisos?.activo ? `sí, al ${ia.avisos.telefono}, ${ia.avisos.linea_id ? `siempre desde el número "${(lineasR.data || []).find((l) => l.id === ia.avisos.linea_id)?.nombre ?? '?'}"` : 'desde el número del cliente (cada aviso desde un número distinto)'}` : 'no'}; acciones: mueve de etapa según la conversación ${ia.acciones?.mover_etapa ? 'sí' : 'NO'}, pasa a perdida al que no quiere más ${ia.acciones?.no_quiere_mas ? 'sí' : 'NO'}, usa respuestas rápidas ${ia.acciones?.respuestas_rapidas ? 'sí' : 'no'}, invita a grupos ${ia.acciones?.grupos ? 'sí' : 'no'}.
 
 CURSOS (inscripción con pago): ${lineasCurso.length ? `\n${lineasCurso.join('\n')}` : 'ninguno'}${paraRevisar ? `\nComprobantes para revisar este mes: ${paraRevisar}` : ''}
 
@@ -213,7 +214,7 @@ FRASES DE LOS ANUNCIOS (cuentan como cliente de anuncio si inician el chat): tuy
 LO ÚLTIMO QUE PASÓ (registro del seguimiento, la IA y los pagos; lo más nuevo primero):
 ${(registroR.data || []).map((r) => `- [${fecha(r.creado_en)}] ${recortar(r.texto, 200)}`).join('\n') || '(nada todavía)'}`;
 
-  return { texto, etapas, negocios, configs, ajustes: aj, ia };
+  return { texto, etapas, negocios, configs, ajustes: aj, ia, lineas: (lineasR.data || []).map((l) => ({ id: l.id, nombre: l.nombre || '' })) };
 }
 
 // ---------- Lo que puede pedir (validado acá: nunca se confía en la IA a ciegas) ----------
@@ -225,7 +226,7 @@ export const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen rec
    - "textos": una lista de variantes por cada mensaje, en el mismo orden que "horas". Si la etapa ya tiene textos para esos mensajes y el dueño no pidió cambiarlos, no mandes "textos" (se conservan). Si hay mensajes nuevos sin texto, o te pide textos nuevos, escríbelos tú (2 variantes cada uno), cortos, naturales para WhatsApp, basados en la información del negocio, con {nombre} si sirve, y terminando con una pregunta fácil de responder.
 2. Ajustes del seguimiento: {"tipo": "seguimiento", "activo": true/false, "pausado": true/false, "hora_inicio": "08:00", "hora_fin": "20:00", "maximo_diario": 30, "pausa_min_seg": 45, "pausa_max_seg": 120, "min_entre_misma_persona_min": 60, "no_recordar_si_escribio_horas": 24, "stop": {"activo": true, "palabras": ["stop", "baja"], "parecidas": ["no me escriban más"], "respuesta": "Listo, no te escribimos más 🙏"}} (solo lo que cambia)
 3. Que la IA adapte los mensajes de seguimiento: {"tipo": "adaptar", "activo": true/false, "recordatorios": true/false, "reactivaciones": true/false, "instrucciones": "texto"} (solo lo que cambia)
-4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}} (solo lo que cambia)
+4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}, "avisos_desde": "nombre de uno de los NÚMEROS DE WHATSAPP" (todos los avisos a tu número personal salen de ese número) o "" (desde el número del cliente)} (solo lo que cambia)
 5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "...", "secretarias": [{"nombre": "Ana (turno mañana)", "telefono": "70000000"}] (la lista completa de secretarias de la sucursal: la IA le da su número al cliente que pide algo muy puntual, para que llame o coordine directo; [] = ninguna)} (solo lo que cambia)
 6. Palabras que pasan de etapa: {"tipo": "palabras", "etapa": "e2", "cliente": ["ya pagué"], "parecidas": ["quiero pagar"], "tuyas": ["ya te registré"], "respuesta": "texto opcional"} (las listas completas como deben quedar)
 7. Frases de los anuncios (para contar los clientes que llegan por anuncios cuando WhatsApp no trae el dato del anuncio, y los de TikTok): {"tipo": "frases_anuncio", "frases": [{"texto": "Hola, vi su anuncio de vacaciones", "red": "Facebook Ads" | "Instagram Ads" | "TikTok Ads" | "QR / banner"}]} (usa "QR / banner" para el mensaje de un QR impreso: banner, volante, desfile) (la lista completa como debe quedar; las frases comunes ya se reconocen siempre; una frase cuenta solo si es el primer mensaje del chat)`;
@@ -360,6 +361,15 @@ export function validar(a: Record<string, unknown>, e: Estado): Accion | string 
         }
       }
       if (JSON.stringify(acciones) !== JSON.stringify(e.ia.acciones)) c.acciones = acciones;
+    }
+    if (typeof a.avisos_desde === 'string') {
+      const buscado = a.avisos_desde.trim().toLowerCase();
+      const linea = buscado ? e.lineas.find((l) => l.nombre.trim().toLowerCase() === buscado) ?? e.lineas.find((l) => l.nombre.toLowerCase().includes(buscado)) : null;
+      if (buscado && !linea) return `no hay un número de WhatsApp llamado "${a.avisos_desde}"`;
+      if ((linea?.id ?? null) !== (e.ia.avisos?.linea_id ?? null)) {
+        c.avisos = { ...e.ia.avisos, linea_id: linea?.id ?? null };
+        partes.push(linea ? `los avisos a tu WhatsApp salen siempre del número "${linea.nombre}"` : 'los avisos a tu WhatsApp salen del número de cada cliente');
+      }
     }
     if (!partes.length) return 'no hay nada que cambiar en la IA';
     return { tipo, descripcion: `IA: ${listaY(partes)}`, cambios: c };

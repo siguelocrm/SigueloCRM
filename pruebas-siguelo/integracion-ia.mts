@@ -1080,7 +1080,7 @@ paso('si le respondes directo desde el teléfono o la Bandeja, su pregunta deja 
   await leerPendientes(await config());
   await salida();
   const lista = aMi().at(-1)!;
-  assert.match(lista, /^📋 \*Pendientes\* \(2\)/, `sin el encabezado de avisos: ${lista}`);
+  assert.match(lista, /^📋 \*Preguntas por responder\* \(2\)/, `sin el encabezado de avisos: ${lista}`);
   assert.match(lista, new RegExp(`\\*R${cZoe}\\* · Zoe — Cercado[\\s\\S]*adultos`));
   assert.match(lista, new RegExp(`\\*R${cMia}\\* · Mía — Quillacollo[\\s\\S]*cuotas`));
   await escribe(yo.conv, 'Pendientes de Cercado');
@@ -1088,8 +1088,27 @@ paso('si le respondes directo desde el teléfono o la Bandeja, su pregunta deja 
   await leerPendientes(await config());
   await salida();
   const soloCercado = aMi().at(-1)!;
-  assert.match(soloCercado, /Pendientes de "cercado"\* \(1\)/);
+  assert.match(soloCercado, /Preguntas por responder de "cercado"\* \(1\)/);
   assert.ok(soloCercado.includes(`R${cZoe}`) && !soloCercado.includes(`R${cMia}*`), 'solo las de Cercado');
+  // Como lo dirías: "¿cuáles son los mensajes que tengo que responder?" (con un saludo no filtra nada).
+  // Aparte y más cortos, los avisos (uno por cliente); no aparece quien pasó a "perdida".
+  const aviso = (codigo: number, conv: string, contacto: string, tel: string, nombre: string, texto: string, min: number) =>
+    pg.query(`insert into siguelo_ia_preguntas (empresa_id, codigo, conversacion_id, contacto_id, linea_id, telefono, nombre, pregunta, aprender, creado_en) values ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)`, [empresa, codigo, conv, contacto, L1, tel, nombre, texto, iso(reloj.ahora - min * MIN)]);
+  const ivo = await chat(L1, '59170000171', 'Ivo');
+  await aviso(9901, ivo.conv, ivo.contacto.id, '59170000171', 'Ivo', 'Mandó un comprobante para revisar', 30);
+  await aviso(9902, ivo.conv, ivo.contacto.id, '59170000171', 'Ivo', 'Mandó otro comprobante', 5);
+  const leo = await chat(L1, '59170000172', 'Leo');
+  await pg.query(`insert into siguelo_ia_preguntas (empresa_id, codigo, conversacion_id, contacto_id, linea_id, telefono, nombre, pregunta, creado_en) values ($1, 9903, $2, $3, $4, '59170000172', 'Leo', '¿Hay descuento por hermanos?', $5)`, [empresa, leo.conv, leo.contacto.id, L1, iso(reloj.ahora)]);
+  await pg.query(`update contactos set etapa_id = $2 where id = $1`, [leo.contacto.id, etapas.find((e: any) => e.tipo === 'perdida').id]);
+  await escribe(yo.conv, 'Hola, ¿cuáles son los mensajes que tengo que responder?');
+  avanzar(MIN);
+  await leerPendientes(await config());
+  await salida();
+  const todas = aMi().at(-1)!;
+  assert.match(todas, /^📋 \*Preguntas por responder\* \(2\)/, todas);
+  assert.match(todas, /🔔 \*Avisos\* \(1, no hace falta responderlos\):\n\*R9902\* · Ivo — Quillacollo · hace \d+ min: Mandó otro comprobante/);
+  assert.ok(!todas.includes('R9901*') && !todas.includes('R9903'), 'el aviso anterior del mismo cliente y el cliente perdido no aparecen');
+  assert.match(todas, /1 aviso anterior del mismo cliente no se muestra/);
   await pg.query(`update siguelo_ia_preguntas set estado = 'respondida'`);
   await escribe(yo.conv, 'pendientes');
   avanzar(MIN);
@@ -1097,7 +1116,40 @@ paso('si le respondes directo desde el teléfono o la Bandeja, su pregunta deja 
   await salida();
   assert.match(aMi().at(-1)!, /No tienes preguntas pendientes/);
 }
-paso('"pendientes" (o "pendientes de Cercado") desde tu WhatsApp: las preguntas sin responder en un solo mensaje, con sus códigos');
+paso('"pendientes" (o "pendientes de Cercado") desde tu WhatsApp: las preguntas sin responder en un solo mensaje, con sus códigos; aparte los avisos; sin los clientes perdidos; también "¿qué tengo que responder?"');
+
+// ---------- Los avisos, siempre desde un solo número (IA → Ajustes → Avisos → "Desde qué número te escribe") ----------
+{
+  const wa = (await import(new URL('./mock-sesiones.mjs', import.meta.url).href)).linea; // el que usa el servidor
+  await pg.query(`update siguelo_ia set avisos = $2::jsonb where empresa_id = $1`, [empresa, JSON.stringify({ activo: true, telefono: '59179999999', linea_id: L1, tipos: { pregunta: true, compro: true }, max_dia: 30, juntar_min: 0 })]);
+  responder = () => ({ resumen: 'x', puede_responder: false, respuesta: '', necesita_al_dueno: true, motivo: 'No sabe', aviso: 'pregunta' });
+  const alMio = () => enviados.filter((e) => e.jid.startsWith('59179999999')).at(-1)!;
+  const ana = await chat(L2, '59170000181', 'Ana');
+  await escribe(ana.conv, '¿Tienen estacionamiento?');
+  avanzar(MIN);
+  await leerPendientes(await config());
+  await salida();
+  assert.match(alMio().texto, /\*Ana\*/);
+  assert.equal(alMio().linea, L1, 'el aviso de un cliente de Cercado te llega por Quillacollo');
+  // Quillacollo desconectado: espera a que vuelva (no te escribe desde Cercado)...
+  wa.apagadas = [L1];
+  const antes = enviados.length;
+  const beto = await chat(L2, '59170000182', 'Beto');
+  await escribe(beto.conv, '¿Dan certificado?');
+  avanzar(MIN);
+  await leerPendientes(await config());
+  await salida();
+  assert.ok(!enviados.slice(antes).some((e) => e.jid.startsWith('59179999999')), 'con Quillacollo desconectado, el aviso espera');
+  // ...y si sigue desconectado más de media hora, antes que perderlo sale de otro número.
+  avanzar(31 * MIN);
+  await salida();
+  assert.match(alMio().texto, /\*Beto\*/);
+  assert.equal(alMio().linea, L2);
+  wa.apagadas = [];
+  await pg.query(`update siguelo_ia_preguntas set estado = 'respondida'`);
+  await pg.query(`update siguelo_ia set avisos = $2::jsonb where empresa_id = $1`, [empresa, JSON.stringify({ activo: true, telefono: '59179999999', linea_id: null, tipos: { pregunta: true, compro: true }, max_dia: 30, juntar_min: 0 })]);
+}
+paso('con un número elegido para los avisos, todos te llegan desde ese número (si se desconecta, esperan; más de media hora, salen de otro)');
 
 // ---------- "Mándale los horarios y la bienvenida al 7…": desde tu WhatsApp ----------
 {
@@ -1164,6 +1216,10 @@ paso('desde tu WhatsApp: "mándale los horarios y la bienvenida al 7…" (o "R12
   assert.equal(telefonoEn('al 7000-0093'), '59170000093');
   assert.ok(pidePendientes('pendientes') && pidePendientes('Pendientes de Cercado') && pidePendientes('¿qué tengo pendiente?'));
   assert.ok(!pidePendientes('El pago quedó pendiente'));
+  for (const t of ['¿Cuáles son los mensajes que tengo que responder?', 'qué dudas tengo que aclarar', 'Consultas', 'dudas pendientes', '¿Qué me falta responder?', 'preguntas sin responder'])
+    assert.ok(pidePendientes(t), t);
+  for (const t of ['R12 qué tengo que responder le dices que mañana', 'Sí, tenemos clases los sábados', 'dile que no hay que responder nada'])
+    assert.ok(!pidePendientes(t), t);
   assert.ok(pideMandarAlgo('mándale los horarios') && !pideMandarAlgo('le comento que sí hay cupo'));
 }
 paso('qué se toma como una orden ("mándale … al 7…", "pendientes") y qué es una respuesta para el cliente');

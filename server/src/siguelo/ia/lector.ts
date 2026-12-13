@@ -236,7 +236,7 @@ async function encolarAviso(x: Contexto, tipo: TipoAviso, motivo: string): Promi
     await db.from('siguelo_ia_salida').insert({
       empresa_id: x.c.ia.empresa_id,
       contacto_id: x.contacto?.id ?? null,
-      linea_id: av.linea_id || x.fila.linea_id,
+      linea_id: x.fila.linea_id,
       telefono: telAviso,
       origen: 'aviso',
       referencia: tipo,
@@ -264,7 +264,7 @@ async function encolarAviso(x: Contexto, tipo: TipoAviso, motivo: string): Promi
   await db.from('siguelo_ia_salida').insert({
     empresa_id: x.c.ia.empresa_id,
     contacto_id: x.contacto?.id ?? null,
-    linea_id: av.linea_id || x.fila.linea_id,
+    linea_id: x.fila.linea_id,
     telefono: telAviso,
     origen: 'aviso',
     referencia: tipo,
@@ -497,7 +497,7 @@ async function avisarReunion(x: Contexto, cuando: string, reprogramada: boolean,
   await db.from('siguelo_ia_salida').insert({
     empresa_id: x.c.ia.empresa_id,
     contacto_id: x.contacto?.id ?? null,
-    linea_id: av.linea_id || x.fila.linea_id,
+    linea_id: x.fila.linea_id,
     telefono: tel,
     origen: 'aviso',
     referencia: 'reunion',

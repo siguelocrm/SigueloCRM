@@ -163,9 +163,15 @@ const mismoNumero = (a: string | null | undefined, b: string) => {
 type Salida = { lineaId: string; sock: NonNullable<ReturnType<typeof obtenerSesion>>['sock'] };
 // Desde qué número sale el aviso: el elegido (o el del cliente), conectado y que no sea tu mismo número
 // (WhatsApp no te notifica lo que te mandas a ti mismo). Si no, cualquier otro número conectado de la empresa.
-async function salidaParaAviso(empresaId: string, preferida: string | null, telefono: string): Promise<Salida | { error: string; esperar?: boolean }> {
+// soloPreferida: el número elegido en Ajustes → Avisos ("Desde qué número te escribe"); si está desconectado
+// se espera a que vuelva (quien llama decide cuánto) en vez de escribirte desde otro número.
+async function salidaParaAviso(empresaId: string, preferida: string | null, telefono: string, soloPreferida = false): Promise<Salida | { error: string; esperar?: boolean }> {
   const { data: lineas } = await db.from('lineas_whatsapp').select('id, nombre, numero').eq('empresa_id', empresaId);
   const todas = lineas || [];
+  if (soloPreferida && preferida && todas.some((l) => l.id === preferida)) {
+    const s = obtenerSesion(preferida);
+    if (!s || s.estado !== 'activo') return { error: 'el número elegido para tus avisos no está conectado', esperar: true };
+  }
   const orden = [...todas.filter((l) => l.id === preferida), ...todas.filter((l) => l.id !== preferida)];
   for (const l of orden) {
     const s = obtenerSesion(l.id);
@@ -223,7 +229,16 @@ async function enviarAvisos(c: Config, primero: SalidaRow): Promise<void> {
     if (!pendientes.length) return;
   }
   const telefono = numeroPersonal(primero.telefono);
-  const salida = await salidaParaAviso(c.ia.empresa_id, primero.linea_id, telefono);
+  // Desde qué número: los avisos a tu número principal salen siempre del elegido en Ajustes → Avisos (así los
+  // tienes todos en un solo chat); lo que te contesta a algo que escribiste, del número al que escribiste. Los
+  // avisos a otro número (el encargado de un negocio) salen del número de ese cliente.
+  const fijo = c.ia.avisos?.linea_id || null;
+  const alPrincipal = numeroPersonal(c.ia.avisos?.telefono).slice(-8) === telefono.slice(-8);
+  const soloRespuestas = pendientes.every((x) => esRespuestaAlDueno(x.referencia));
+  const usarFijo = !!fijo && alPrincipal && !soloRespuestas;
+  let salida = await salidaParaAviso(c.ia.empresa_id, usarFijo ? fijo : primero.linea_id, telefono, usarFijo);
+  // El elegido lleva mucho rato desconectado: antes que perder el aviso, sale de otro número.
+  if (usarFijo && 'error' in salida && salida.esperar && Date.now() - ms(primero.vence) >= LINEA_CAIDA_MAX_MS) salida = await salidaParaAviso(c.ia.empresa_id, fijo, telefono);
   if ('error' in salida) {
     // Sin números conectados se espera; si el problema es tu número, se anota para que lo veas.
     if (salida.esperar && Date.now() - ms(primero.vence) < LINEA_CAIDA_MAX_MS) return;

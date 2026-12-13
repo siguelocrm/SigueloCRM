@@ -123,8 +123,9 @@ async function avisar(c: Config, cuenta: CuentaRedRow, texto: string): Promise<b
   // Al número de avisos del negocio de la cuenta (o al general).
   const tel = telefonoAvisosDe(av?.telefono, (await negociosDeEmpresa(c.ia.empresa_id)).find((n) => n.id === cuenta.negocio_id));
   if (!av?.activo || tel.length < 7 || av.tipos?.redes === false) return false;
-  let linea = av.linea_id;
-  if (!linea && cuenta.negocio_id) {
+  // Del número del negocio de la cuenta (a tu número principal, el envío lo cambia al elegido en Ajustes → Avisos).
+  let linea: string | null = null;
+  if (cuenta.negocio_id) {
     const { data } = await db.from('siguelo_lineas').select('linea_id').eq('negocio_id', cuenta.negocio_id).limit(1).maybeSingle();
     linea = data?.linea_id ?? null;
   }

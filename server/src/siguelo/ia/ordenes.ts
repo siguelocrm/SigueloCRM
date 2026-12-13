@@ -36,54 +36,101 @@ async function negociosQueVe(c: Config, telDueno: string): Promise<{ todo: boole
 // ---------- "pendientes" ----------
 
 const PIDE_PENDIENTES = /^\s*¿?\s*(?:mis\s+|las\s+)?(?:preguntas\s+)?pendientes?\b|^\s*¿?\s*qu[eé]\s+(?:tengo\s+)?pendientes?/i;
+// "consultas", "dudas pendientes", "preguntas sin responder"
+const PIDE_CONSULTAS = /^\s*¿?\s*(?:mis\s+|las\s+)?(?:consultas|dudas|preguntas)(?:\s+(?:pendientes|sin\s+responder|por\s+responder|por\s+aclarar))?\b/i;
+// "¿qué tengo que responder?", "¿cuáles son los mensajes que tengo que responder?", "¿qué dudas me faltan aclarar?"
+// (empieza con la pregunta, tras un saludo si hay: así \"dile que no hay que responder nada\" es para un cliente)
+const PIDE_QUE_RESPONDER = /^\s*(?:(?:hola|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|oye|sof[ií]a)[\s,!.]*)*¿?\s*(?:qu[eé]|cu[aá]l(?:es)?)\s.{0,60}?\b(?:tengo|me\s+faltan?|hay|quedan?|debo)\b.{0,40}?\b(?:responder|contestar|aclarar|resolver)\b/i;
 
-export const pidePendientes = (t: string) => PIDE_PENDIENTES.test(t);
+export const pidePendientes = (t: string) =>
+  !/^\s*R\s?\d/i.test(t) && t.trim().length <= 200 && (PIDE_PENDIENTES.test(t) || PIDE_CONSULTAS.test(t) || PIDE_QUE_RESPONDER.test(t));
 
 const hace = (iso: string) => {
   const min = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
   return min < 60 ? `hace ${min} min` : min < 48 * 60 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
 };
 
+const MAX_PREGUNTAS = 30;
+const MAX_AVISOS = 10;
+type Pendiente = { codigo: number; nombre: string | null; telefono: string; pregunta: string; negocio_id: string | null; linea_id: string; contacto_id: string | null; conversacion_id: string | null; aprender: boolean | null; creado_en: string };
+
+// Lo que todavía espera tu respuesta, en una lista: primero las preguntas (lo que la IA no supo: tu
+// respuesta le llega al cliente y la aprende) y aparte, más corto, los avisos (se inscribió, pagó, está
+// molesto: no hace falta responderlos). No muestra lo que ya no tiene sentido responder: lo de más de
+// 72 horas, lo que ya le respondieron en el chat, clientes que pasaron a "perdida" y, si un cliente
+// tiene varios avisos, solo el último.
 export async function listarPendientes(c: Config, lineaDueno: string, texto: string, telDueno: string): Promise<void> {
   const [{ data: preguntas }, negocios, { data: lineas }, ve] = await Promise.all([
     db
       .from('siguelo_ia_preguntas')
-      .select('codigo, nombre, telefono, pregunta, negocio_id, linea_id, creado_en')
+      .select('codigo, nombre, telefono, pregunta, negocio_id, linea_id, contacto_id, conversacion_id, aprender, creado_en')
       .eq('empresa_id', c.ia.empresa_id)
       .eq('estado', 'esperando')
       .gte('creado_en', new Date(Date.now() - 72 * HORA).toISOString())
       .order('creado_en', { ascending: false })
-      .limit(200),
+      .limit(300),
     negociosDeEmpresa(c.ia.empresa_id),
     db.from('lineas_whatsapp').select('id, nombre').eq('empresa_id', c.ia.empresa_id),
     negociosQueVe(c, telDueno),
   ]);
   const nombreLinea = new Map((lineas || []).map((l) => [l.id, l.nombre || ''] as const));
   const nombreNegocio = new Map(negocios.map((n) => [n.id, n.nombre] as const));
-  // "pendientes de Quillacollo": solo las de ese número o negocio.
-  const filtro = normal(texto.replace(PIDE_PENDIENTES, '').replace(/[?¿!.]/g, '').replace(/\b(de|del|en|la|el|los|las|numero|sucursal)\b/gi, '').trim());
-  const donde = (p: { negocio_id: string | null; linea_id: string }) => `${nombreLinea.get(p.linea_id) || ''} ${p.negocio_id ? nombreNegocio.get(p.negocio_id) || '' : ''}`;
-  const lista = (preguntas || [])
+  // "pendientes de Quillacollo": solo las de ese número o negocio. Si lo que queda no es el nombre de
+  // ningún número ni negocio ("hola, ¿qué tengo que responder?"), se muestran todas.
+  const resto = (() => {
+    const m = [PIDE_PENDIENTES, PIDE_CONSULTAS, PIDE_QUE_RESPONDER].map((r) => r.exec(texto)).find(Boolean);
+    return m ? texto.slice(m.index + m[0].length) : texto;
+  })();
+  let filtro = normal(resto.replace(/[?¿!.,]/g, ' ').replace(/\b(de|del|en|la|el|los|las|numero|sucursal|por|favor|porfa|hoy|ahora|todas?|todos?|mensajes?|clientes?|whatsapp)\b/gi, ' ').replace(/\s+/g, ' ').trim());
+  const nombres = [...nombreLinea.values(), ...nombreNegocio.values()].map(normal);
+  if (filtro && !nombres.some((n) => n.includes(filtro))) filtro = '';
+  const donde = (p: Pendiente) => `${nombreLinea.get(p.linea_id) || ''} ${p.negocio_id ? nombreNegocio.get(p.negocio_id) || '' : ''}`;
+  let lista = ((preguntas || []) as Pendiente[])
     .filter((p) => ve.todo || (!!p.negocio_id && ve.negocios.has(p.negocio_id)))
     .filter((p) => !filtro || normal(donde(p)).includes(filtro));
+  // Clientes que ya pasaron a una etapa "perdida": ya no se les responde.
+  const contactos = [...new Set(lista.map((p) => p.contacto_id).filter((x): x is string => !!x))];
+  if (contactos.length) {
+    const [{ data: cs }, { data: perdidas }] = await Promise.all([
+      db.from('contactos').select('id, etapa_id').in('id', contactos),
+      db.from('etapas_venta').select('id').eq('empresa_id', c.ia.empresa_id).eq('tipo', 'perdida'),
+    ]);
+    const idsPerdida = new Set((perdidas || []).map((e) => e.id));
+    const perdidos = new Set((cs || []).filter((x) => x.etapa_id && idsPerdida.has(x.etapa_id)).map((x) => x.id));
+    lista = lista.filter((p) => !p.contacto_id || !perdidos.has(p.contacto_id));
+  }
+  // Avisos: uno por cliente (el último). Las preguntas van todas: un cliente puede haber preguntado dos cosas.
+  const vistos = new Set<string>();
+  let repetidas = 0;
+  lista = lista.filter((p) => {
+    if (p.aprender !== false) return true;
+    const k = p.conversacion_id || p.telefono;
+    if (vistos.has(k)) return (repetidas++, false);
+    vistos.add(k);
+    return true;
+  });
+  const deVerdad = lista.filter((p) => p.aprender !== false);
+  const avisos = lista.filter((p) => p.aprender === false);
+  const de = filtro ? ` de "${filtro}"` : '';
   if (!lista.length) {
-    await responderte(c, lineaDueno, telDueno, 'pendientes', filtro ? `✅ No tienes preguntas pendientes de "${filtro}".` : '✅ No tienes preguntas pendientes. ¡Todo al día!');
+    await responderte(c, lineaDueno, telDueno, 'pendientes', `✅ No tienes preguntas pendientes${de}. ¡Todo al día!`);
     return;
   }
-  const MAX = 15;
-  const filas = lista.slice(0, MAX).map((p) => {
-    const quien = p.nombre || `+${String(p.telefono).split('@')[0]}`;
-    const lugar = nombreLinea.get(p.linea_id) || (p.negocio_id && nombreNegocio.get(p.negocio_id)) || '';
-    return `*R${p.codigo}* · ${quien}${lugar ? ` — ${lugar}` : ''} · ${hace(p.creado_en)}\n   "${recortarTexto(String(p.pregunta || '').replace(/\s+/g, ' '), 160)}"`;
-  });
-  const total = lista.length;
-  await responderte(
-    c,
-    lineaDueno,
-    telDueno,
-    'pendientes',
-    `📋 *Pendientes${filtro ? ` de "${filtro}"` : ''}* (${total}):\n\n${filas.join('\n\n')}${total > MAX ? `\n\n…y ${total - MAX} más (escribe "pendientes" y el nombre del número para verlas por número).` : ''}\n\nRespóndeme *R${lista[0].codigo} tu respuesta*.`,
-  );
+  const quien = (p: Pendiente) => p.nombre || `+${String(p.telefono).split('@')[0]}`;
+  const lugar = (p: Pendiente) => nombreLinea.get(p.linea_id) || (p.negocio_id && nombreNegocio.get(p.negocio_id)) || '';
+  const texto1 = (p: Pendiente, n: number) => recortarTexto(String(p.pregunta || '').replace(/\s+/g, ' '), n);
+  const partes: string[] = [];
+  if (deVerdad.length) {
+    const filas = deVerdad.slice(0, MAX_PREGUNTAS).map((p) => `*R${p.codigo}* · ${quien(p)}${lugar(p) ? ` — ${lugar(p)}` : ''} · ${hace(p.creado_en)}\n   "${texto1(p, 160)}"`);
+    partes.push(`📋 *Preguntas por responder${de}* (${deVerdad.length}):\n\n${filas.join('\n\n')}${deVerdad.length > MAX_PREGUNTAS ? `\n\n…y ${deVerdad.length - MAX_PREGUNTAS} más (escribe "pendientes" y el nombre del número para verlas por número).` : ''}`);
+  } else partes.push(`✅ No tienes preguntas por responder${de}.`);
+  if (avisos.length) {
+    const filas = avisos.slice(0, MAX_AVISOS).map((p) => `*R${p.codigo}* · ${quien(p)}${lugar(p) ? ` — ${lugar(p)}` : ''} · ${hace(p.creado_en)}: ${texto1(p, 90)}`);
+    partes.push(`🔔 *Avisos* (${avisos.length}, no hace falta responderlos):\n${filas.join('\n')}${avisos.length > MAX_AVISOS ? `\n…y ${avisos.length - MAX_AVISOS} más.` : ''}`);
+  }
+  const pie = deVerdad.length ? `Respóndeme *R${deVerdad[0].codigo} tu respuesta* (le llega al cliente).` : 'Si quieres contestar uno, respóndeme *R y el número* con lo que le digo.';
+  const notas = repetidas ? `\n_(${repetidas === 1 ? '1 aviso anterior del mismo cliente no se muestra' : `${repetidas} avisos anteriores de los mismos clientes no se muestran`}.)_` : '';
+  await responderte(c, lineaDueno, telDueno, 'pendientes', `${partes.join('\n\n')}\n\n${pie}${notas}`);
 }
 
 // ---------- "mándale … al 7…" ----------

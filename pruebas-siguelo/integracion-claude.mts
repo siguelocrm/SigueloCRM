@@ -272,6 +272,22 @@ paso('Claude pone el número de la secretaria de una sucursal');
 }
 paso('Claude guarda las frases de los anuncios');
 
+// Desde qué número te llegan los avisos, desde Claude.
+{
+  await pg.query(`update siguelo_ia set avisos = avisos || '{"activo": true, "telefono": "59179999999", "linea_id": null}'::jsonb where empresa_id = $1`, [empresa]);
+  const vista = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ia', avisos_desde: 'Quillacollo' }] });
+  assert.match(vista.datos.cambiaria?.[0] ?? JSON.stringify(vista), /los avisos a tu WhatsApp salen siempre del número "Quillacollo"/);
+  const r = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ia', avisos_desde: 'quilla' }], aplicar: true });
+  assert.equal(r.datos.aplicado, true, JSON.stringify(r.datos));
+  assert.equal((await uno(`select avisos->>'linea_id' as l from siguelo_ia where empresa_id = $1`, [empresa])).l, L1);
+  assert.match((await herramienta('ver_configuracion')).texto, /avisos a tu WhatsApp: sí, al 59179999999, siempre desde el número "Quillacollo"/);
+  const mal = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ia', avisos_desde: 'Tarija' }] });
+  assert.match(mal.datos.problemas[0], /no hay un número de WhatsApp llamado "Tarija"/);
+  await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'ia', avisos_desde: '' }], aplicar: true });
+  assert.match((await herramienta('ver_configuracion')).texto, /desde el número del cliente/);
+}
+paso('Claude elige desde qué número te llegan los avisos');
+
 // ---------- 7. Clientes y chats ----------
 {
   const claveGerente = await clave(GERENTE);
