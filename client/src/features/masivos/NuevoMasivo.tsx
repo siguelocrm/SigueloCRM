@@ -587,7 +587,7 @@ export default function NuevoMasivo({ onCerrar, onCreado }: { onCerrar: () => vo
             </div>
           </Campo>
           <Campo etiqueta="Máximo por día" ayuda="Sumando los masivos de este número. Las publicaciones en grupos se cuentan aparte.">
-            <input type="number" min={1} max={1000} value={maximo} onChange={(e) => setMaximo(Math.min(1000, Math.max(1, Number(e.target.value) || 1)))} className={`${claseCampo} font-normal`} style={estiloCampo} />
+            <input type="number" min={1} max={2000} value={maximo} onChange={(e) => setMaximo(Math.min(2000, Math.max(1, Number(e.target.value) || 1)))} className={`${claseCampo} font-normal`} style={estiloCampo} />
           </Campo>
         </div>
         {estimado && <span className="text-[12.5px]" style={{ color: TEXTO_SECUNDARIO }}>{estimado}</span>}

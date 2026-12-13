@@ -2543,3 +2543,10 @@ notify pgrst, 'reload schema';
 alter table siguelo_club_avisos add column if not exists recordar_saldo boolean not null default true;
 
 notify pgrst, 'reload schema';
+
+-- ---------- 60. Masivos: hasta 2000 mensajes por día por número ----------
+-- Antes el máximo por día de un masivo llegaba hasta 1000.
+alter table siguelo_masivos drop constraint if exists siguelo_masivos_maximo_diario_check;
+alter table siguelo_masivos add constraint siguelo_masivos_maximo_diario_check check (maximo_diario between 1 and 2000);
+
+notify pgrst, 'reload schema';

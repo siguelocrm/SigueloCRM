@@ -11,6 +11,8 @@ import { conTarjetaDeGrupo } from '../linkDeGrupo.js';
 import { jidDestino } from '../../whatsapp/destino.js';
 import { esNivel, leerNiveles, sinRevisar } from './nivel.js';
 import { MAX_DESTINATARIOS, armarDestinatarios, contenidoMasivo, despertarMasivos, interesesComunes, limpiarTelefono } from './masivos.js';
+// Máximo por día de un masivo (por número): hasta 2000 (sección 60 de siguelo.sql).
+const MAXIMO_DIARIO_TOPE = 2000;
 
 // Las acciones también las usa la conexión con Claude (siguelo/claude/mcp.ts), con el mismo usuario.
 export type Manejador = (req: Request, res: Response) => Promise<unknown>;
@@ -153,7 +155,7 @@ export const manejarCrear: Manejador = async (req, res) => {
     hora_fin: hasta,
     pausa_min_seg: pausaMin,
     pausa_max_seg: pausaMax,
-    maximo_diario: entero(b.maximo_diario, 1, 1000, 150),
+    maximo_diario: entero(b.maximo_diario, 1, MAXIMO_DIARIO_TOPE, 150),
     // Con filtros es lo que daría hoy: al empezar se cuenta de nuevo.
     total: destinatarios.length,
     creado_por: req.usuarioAutenticado!.id,
@@ -230,7 +232,7 @@ export const manejarAccion: Manejador = async (req, res) => {
     const pausaMin = c.pausa_min_seg !== undefined ? entero(c.pausa_min_seg, 20, 3600, m.pausa_min_seg) : m.pausa_min_seg;
     cambios.pausa_min_seg = pausaMin;
     cambios.pausa_max_seg = Math.max(pausaMin, c.pausa_max_seg !== undefined ? entero(c.pausa_max_seg, 20, 3600, m.pausa_max_seg) : m.pausa_max_seg);
-    if (c.maximo_diario !== undefined) cambios.maximo_diario = entero(c.maximo_diario, 1, 1000, m.maximo_diario);
+    if (c.maximo_diario !== undefined) cambios.maximo_diario = entero(c.maximo_diario, 1, MAXIMO_DIARIO_TOPE, m.maximo_diario);
     if (c.adaptar !== undefined) cambios.adaptar = c.adaptar === true;
     // Solo uno que todavía no empezó puede cambiar cuándo empieza.
     if (c.inicia_en !== undefined && m.estado === 'programado' && typeof c.inicia_en === 'string' && !Number.isNaN(Date.parse(c.inicia_en))) cambios.inicia_en = new Date(c.inicia_en).toISOString();

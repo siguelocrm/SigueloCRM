@@ -159,6 +159,11 @@ const edit = await herramienta('editar_masivo', { id: m.id, textos: ['Hola {nomb
 assert.ok(!edit.error, edit.texto);
 m = await uno(`select * from siguelo_masivos where id = $1`, [m.id]);
 assert.deepEqual([m.textos, m.hora_fin], [['Hola {nombre}, ¡nuevas vacaciones útiles! 🏆'], '19:00']);
+// Hasta 2000 por día por número (antes el tope era 1000).
+assert.ok(!(await herramienta('editar_masivo', { id: m.id, maximo_diario: 1200 })).error);
+assert.equal((await uno(`select maximo_diario from siguelo_masivos where id = $1`, [m.id])).maximo_diario, 1200);
+await herramienta('editar_masivo', { id: m.id, maximo_diario: 5000 });
+assert.equal((await uno(`select maximo_diario from siguelo_masivos where id = $1`, [m.id])).maximo_diario, 2000, 'más de 2000 queda en 2000');
 const empezar = await herramienta('cambiar_masivo', { id: m.id, accion: 'empezar' });
 assert.equal(empezar.datos.ahora, 'en marcha');
 m = await uno(`select * from siguelo_masivos where id = $1`, [m.id]);
@@ -167,7 +172,7 @@ assert.equal(m.motivo, null);
 assert.ok((await herramienta('cambiar_masivo', { id: m.id, accion: 'empezar' })).error, 'no se empieza dos veces');
 assert.equal((await herramienta('cambiar_masivo', { id: m.id, accion: 'pausar' })).datos.ahora, 'en pausa');
 assert.ok((await herramienta('cambiar_masivo', { id: m.id, accion: 'pausar' }, claveGerente)).error, 'el gerente no toca los de otro número');
-paso('crea el masivo EN PAUSA (con las mismas validaciones), lo edita y solo sale al "empezar"; pausar; permisos por número');
+paso('crea el masivo EN PAUSA (con las mismas validaciones), lo edita (hasta 2000 por día) y solo sale al "empezar"; pausar; permisos por número');
 
 // ---------- 4. Prueba del mensaje ----------
 const antes = enviados.length;
