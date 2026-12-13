@@ -39,8 +39,15 @@ const PIDE_PENDIENTES = /^\s*¿?\s*(?:mis\s+|las\s+)?(?:preguntas\s+)?pendientes
 // "consultas", "dudas pendientes", "preguntas sin responder"
 const PIDE_CONSULTAS = /^\s*¿?\s*(?:mis\s+|las\s+)?(?:consultas|dudas|preguntas)(?:\s+(?:pendientes|sin\s+responder|por\s+responder|por\s+aclarar))?\b/i;
 // "¿qué tengo que responder?", "¿cuáles son los mensajes que tengo que responder?", "¿qué dudas me faltan aclarar?"
-// (empieza con la pregunta, tras un saludo si hay: así \"dile que no hay que responder nada\" es para un cliente)
-const PIDE_QUE_RESPONDER = /^\s*(?:(?:hola|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|oye|sof[ií]a)[\s,!.]*)*¿?\s*(?:qu[eé]|cu[aá]l(?:es)?)\s.{0,60}?\b(?:tengo|me\s+faltan?|hay|quedan?|debo)\b.{0,40}?\b(?:responder|contestar|aclarar|resolver)\b/i;
+// Empieza con la pregunta o el pedido (tras un saludo si hay): "¿qué tengo que responder?", "¿cuáles son los
+// mensajes que tengo que responder?", "dame todos los mensajes que tengo que responder del número de Online",
+// "pásame los pendientes de Quillacollo". Así "dile que no hay que responder nada" sigue siendo para un cliente.
+const SALUDO = String.raw`^\s*(?:(?:hola|buenas|buenos\s+d[ií]as|buenas\s+(?:tardes|noches)|oye|sof[ií]a|por\s+favor|porfa)[\s,!.]*)*¿?\s*`;
+const PIDE = String.raw`(?:qu[eé]|cu[aá]l(?:es)?|d[aá]me|p[aá]same|m[aá]ndame|mu[eé]strame|env[ií]ame|quiero(?:\s+ver)?|necesito(?:\s+ver)?|ver|lista(?:\s+de)?)`;
+const PIDE_QUE_RESPONDER = new RegExp(
+  `${SALUDO}${PIDE}\\s.{0,70}?(?:\\b(?:tengo|me\\s+faltan?|hay|quedan?|debo|faltan?)\\b.{0,40}?\\b(?:responder|contestar|aclarar|resolver|atender)\\b|\\b(?:los|las|mis|mensajes|preguntas|consultas|chats)\\s+(?:[a-záéíóúñ]+\\s+)?(?:pendientes?|por\\s+responder|sin\\s+responder|por\\s+contestar)\\b)`,
+  'i',
+);
 
 export const pidePendientes = (t: string) =>
   !/^\s*R\s?\d/i.test(t) && t.trim().length <= 200 && (PIDE_PENDIENTES.test(t) || PIDE_CONSULTAS.test(t) || PIDE_QUE_RESPONDER.test(t));
@@ -81,9 +88,15 @@ export async function listarPendientes(c: Config, lineaDueno: string, texto: str
     const m = [PIDE_PENDIENTES, PIDE_CONSULTAS, PIDE_QUE_RESPONDER].map((r) => r.exec(texto)).find(Boolean);
     return m ? texto.slice(m.index + m[0].length) : texto;
   })();
-  let filtro = normal(resto.replace(/[?¿!.,]/g, ' ').replace(/\b(de|del|en|la|el|los|las|numero|sucursal|por|favor|porfa|hoy|ahora|todas?|todos?|mensajes?|clientes?|whatsapp)\b/gi, ' ').replace(/\s+/g, ' ').trim());
+  let filtro = normal(resto).replace(/[?¿!.,:;]/g, ' ').replace(/\b(de|del|en|la|el|los|las|numero|sucursal|por|favor|porfa|hoy|ahora|todas?|todos?|mensajes?|clientes?|whatsapp|que|tengo|responder|pendientes?|y|con|codigos?|codigo)\b/g, ' ').replace(/\s+/g, ' ').trim();
   const nombres = [...nombreLinea.values(), ...nombreNegocio.values()].map(normal);
-  if (filtro && !nombres.some((n) => n.includes(filtro))) filtro = '';
+  if (filtro && !nombres.some((n) => n.includes(filtro))) {
+    // Escrito distinto ("Quillacoyo", "el de online"): la primera palabra que se parece a la de un número o negocio.
+    const comunes = new Set(['club', 'infinity', 'chess', 'ajedrez', 'de', 'del']);
+    const palabras = [...new Set(nombres.flatMap((n) => n.split(/\s+/)))].filter((w) => w.length >= 4 && !comunes.has(w));
+    const parecida = filtro.split(' ').filter((w) => w.length >= 4).map((w) => palabras.find((p) => p.slice(0, 5) === w.slice(0, 5))).find(Boolean);
+    filtro = parecida ?? '';
+  }
   const donde = (p: Pendiente) => `${nombreLinea.get(p.linea_id) || ''} ${p.negocio_id ? nombreNegocio.get(p.negocio_id) || '' : ''}`;
   let lista = ((preguntas || []) as Pendiente[])
     .filter((p) => ve.todo || (!!p.negocio_id && ve.negocios.has(p.negocio_id)))

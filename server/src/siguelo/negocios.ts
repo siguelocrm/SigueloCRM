@@ -157,6 +157,21 @@ export async function numerosDeAvisos(empresaId: string, general: string | null 
   return [...new Set(todos.filter((t) => t.length >= 7))];
 }
 
+// ¿Es un número que recibe los avisos del CRM (el tuyo o el de un encargado)? A esos tampoco les llega
+// el seguimiento como a un cliente (antes te llegaban recordatorios de venta a tu propio número).
+const generalDe = new Map<string, { tel: string; leido: number }>();
+export async function esNumeroDeAvisos(empresaId: string, telefono: string | null | undefined): Promise<boolean> {
+  const tel = numeroAviso(String(telefono || '').split('@')[0]);
+  if (tel.length < 7) return false;
+  let g = generalDe.get(empresaId);
+  if (!g || Date.now() - g.leido > VALIDO_MS) {
+    const { data } = await db.from('siguelo_ia').select('avisos').eq('empresa_id', empresaId).maybeSingle();
+    g = { tel: String((data?.avisos as { telefono?: string } | null)?.telefono || ''), leido: Date.now() };
+    generalDe.set(empresaId, g);
+  }
+  return (await numerosDeAvisos(empresaId, g.tel)).some((n) => n.slice(-8) === tel.slice(-8));
+}
+
 export async function negociosDeEmpresa(empresaId: string): Promise<NegocioRow[]> {
   return (await actuales()).negocios.filter((n) => n.empresa_id === empresaId);
 }

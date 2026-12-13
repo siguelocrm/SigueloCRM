@@ -1090,6 +1090,19 @@ paso('si le respondes directo desde el teléfono o la Bandeja, su pregunta deja 
   const soloCercado = aMi().at(-1)!;
   assert.match(soloCercado, /Preguntas por responder de "cercado"\* \(1\)/);
   assert.ok(soloCercado.includes(`R${cZoe}`) && !soloCercado.includes(`R${cMia}*`), 'solo las de Cercado');
+  // Pedido como lo escribes ("dame todos los mensajes que tengo que responder del número de…") y con el nombre mal escrito.
+  for (const [pedido, sucursal, si, no] of [
+    ['Dame todos los mensajes que tengo que responder del número de Cercado', 'cercado', cZoe, cMia],
+    ['pásame los pendientes de Quillacoyo', 'quillacollo', cMia, cZoe],
+  ] as const) {
+    await escribe(yo.conv, pedido);
+    avanzar(MIN);
+    await leerPendientes(await config());
+    await salida();
+    const l = aMi().at(-1)!;
+    assert.match(l, new RegExp(`Preguntas por responder de "${sucursal}"\\* \\(1\\)`), `${pedido} → ${l}`);
+    assert.ok(l.includes(`*R${si}*`) && !l.includes(`*R${no}*`), pedido);
+  }
   // Como lo dirías: "¿cuáles son los mensajes que tengo que responder?" (con un saludo no filtra nada).
   // Aparte y más cortos, los avisos (uno por cliente); no aparece quien pasó a "perdida".
   const aviso = (codigo: number, conv: string, contacto: string, tel: string, nombre: string, texto: string, min: number) =>
@@ -1216,9 +1229,9 @@ paso('desde tu WhatsApp: "mándale los horarios y la bienvenida al 7…" (o "R12
   assert.equal(telefonoEn('al 7000-0093'), '59170000093');
   assert.ok(pidePendientes('pendientes') && pidePendientes('Pendientes de Cercado') && pidePendientes('¿qué tengo pendiente?'));
   assert.ok(!pidePendientes('El pago quedó pendiente'));
-  for (const t of ['¿Cuáles son los mensajes que tengo que responder?', 'qué dudas tengo que aclarar', 'Consultas', 'dudas pendientes', '¿Qué me falta responder?', 'preguntas sin responder'])
+  for (const t of ['¿Cuáles son los mensajes que tengo que responder?', 'qué dudas tengo que aclarar', 'Consultas', 'dudas pendientes', '¿Qué me falta responder?', 'preguntas sin responder', 'Dame todos los mensajes que tengo que responder del número de Club Infinity Chess Online', 'pásame los pendientes de Quillacollo', 'Mándame las preguntas sin responder'])
     assert.ok(pidePendientes(t), t);
-  for (const t of ['R12 qué tengo que responder le dices que mañana', 'Sí, tenemos clases los sábados', 'dile que no hay que responder nada'])
+  for (const t of ['R12 qué tengo que responder le dices que mañana', 'Sí, tenemos clases los sábados', 'dile que no hay que responder nada', 'Quiero que le digas que está pendiente su pago', 'dame un resumen de hoy'])
     assert.ok(!pidePendientes(t), t);
   assert.ok(pideMandarAlgo('mándale los horarios') && !pideMandarAlgo('le comento que sí hay cupo'));
 }

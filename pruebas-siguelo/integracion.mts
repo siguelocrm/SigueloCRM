@@ -632,6 +632,22 @@ await cola();
 assert.notEqual((await uno(`select estado from siguelo_cola where id = $1`, [filaPausa])).estado, 'pendiente', 'al quitarle la pausa, sigue');
 paso('cada número puede tener su propio máximo y su pausa, y se puede pausar solo uno');
 
+// ---------- Tu número de avisos no recibe el seguimiento como un cliente ----------
+await pg.query(`insert into siguelo_ia (empresa_id, avisos) values ($1, $2::jsonb) on conflict (empresa_id) do update set avisos = excluded.avisos`, [empresa, JSON.stringify({ activo: true, telefono: '75555555', linea_id: null, tipos: {}, max_dia: 30, juntar_min: 0 })]);
+const yoId = (await uno(`insert into contactos (empresa_id, telefono, nombre) values ($1, '59175555555', 'Yo') returning id`, [empresa])).id;
+await pg.query(`insert into siguelo_seguimientos (contacto_id, empresa_id) values ($1, $2)`, [yoId, empresa]);
+const convYo = (await uno(`insert into conversaciones (linea_id, contacto_telefono, contacto_nombre, estado) values ($1, '59175555555', 'Yo', 'abierto') returning id`, [lineaId])).id;
+const filaYo = (await uno(
+  `insert into siguelo_cola (empresa_id, contacto_id, conversacion_id, linea_id, telefono, tipo, paso, token, nombre, variantes, vence, estado, etapa_id) values ($1, $2, $3, $4, '59175555555', 'react', 0, 'c1', 'Reactivación', '{hola}', $5, 'pendiente', (select etapa_id from contactos where id = $2)) returning id`,
+  [empresa, yoId, convYo, lineaId, iso(reloj.ahora - MIN)],
+)).id;
+en(reloj.ahora + 5 * MIN);
+await cola();
+const fYo = await uno(`select estado, motivo from siguelo_cola where id = $1`, [filaYo]);
+assert.deepEqual([fYo.estado, fYo.motivo], ['cancelado', 'Es un número que recibe los avisos del CRM']);
+assert.ok(!enviados.some((e) => e.jid.startsWith('59175555555')), 'a tu número no le llega');
+paso('a tu número de avisos no le llega el seguimiento de ventas');
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log('  →', e.jid, JSON.stringify(e.texto));
 const reg = (await pg.query<any>(`select texto from siguelo_registro order by creado_en`)).rows.map((r: any) => r.texto);

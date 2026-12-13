@@ -3,7 +3,7 @@ import { MIN, ajustar, enFranja, fechaDe, inicioDelDia, type Franja } from './ho
 import * as C from './calculo.js';
 import { agregarPie, elegirVariante } from './textos.js';
 import { registrar } from './registro.js';
-import { variablesDeLinea } from './negocios.js';
+import { esNumeroDeAvisos, variablesDeLinea } from './negocios.js';
 import { avanzarCita, citaVigente, variablesCita } from './citas.js';
 import { adaptarMensaje } from './ia/adaptar.js';
 import { obtenerSesion } from '../whatsapp/sesiones.js';
@@ -167,6 +167,11 @@ async function intentar(item: ColaRow, aj: AjustesRow, franja: Franja, ahora: nu
   }
   if (contacto.etapa_id !== item.etapa_id) {
     await cancelarInterno(item, 'Cambió de etapa');
+    return 'sigue';
+  }
+  // Tu número de avisos (o el de un encargado): no es un cliente, no le llega el seguimiento.
+  if (await esNumeroDeAvisos(aj.empresa_id, contacto.telefono || item.telefono)) {
+    await cancelarInterno(item, 'Es un número que recibe los avisos del CRM');
     return 'sigue';
   }
   if (seg.pausado) return 'sigue'; // queda pendiente hasta que lo reanudes

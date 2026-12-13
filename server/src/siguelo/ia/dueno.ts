@@ -178,7 +178,9 @@ async function preguntarAlAsistente(c: Config, lineaDueno: string, texto: string
   }
   const r = await conversar(c, null, texto, 'whatsapp');
   const tel = numeroAviso(telDueno);
-  const contenido = r.ok ? `🤖 ${r.mensaje.texto}${r.mensaje.acciones?.length ? '\n\n(Te dejé los cambios listos en el CRM: IA → Asistente → "Aplicar".)' : ''}` : `🤖 No pude responderte ahora: ${r.mensaje}`;
+  // Si preguntaba por lo que tiene que responder, que sepa cómo pedir la lista con los códigos.
+  const pista = /\b(respond|contest|pendiente|aclarar|atender)/i.test(texto) ? '\n\n💡 Para la lista de preguntas con su código (R12) para responder, escríbeme *pendientes* (o *pendientes de Quillacollo*).' : '';
+  const contenido = r.ok ? `🤖 ${r.mensaje.texto}${r.mensaje.acciones?.length ? '\n\n(Te dejé los cambios listos en el CRM: IA → Asistente → "Aplicar".)' : ''}${pista}` : `🤖 No pude responderte ahora: ${r.mensaje}`;
   await db.from('siguelo_ia_salida').insert({ empresa_id: c.ia.empresa_id, linea_id: lineaDueno, telefono: tel, origen: 'aviso', referencia: 'asistente', contenido, vence: new Date().toISOString() });
   await registrar(c.ia.empresa_id, null, 'ia', `Asistente por WhatsApp: "${recortar(texto, 100)}" → "${recortar(r.ok ? r.mensaje.texto : r.mensaje, 120)}"`);
 }
