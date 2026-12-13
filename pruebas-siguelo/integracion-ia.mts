@@ -909,6 +909,36 @@ avanzar(3 * 60 * MIN);
 assert.ok((await listados()).includes(rita.conv), 'si vuelve a escribir, aparece otra vez');
 paso('ponerse al día: responde lo que quedó sin respuesta (más de 2 horas), con los demás frenos de siempre; lo que no hay que responder no vuelve a aparecer');
 
+// Con masivos, un número toca cientos de chats en 4 días (le escribimos nosotros y el cliente no contestó).
+// "Revisar" tiene que encontrar rápido y bien los pocos donde el cliente sí escribió después.
+{
+  const L4 = await linea('Masivos');
+  const t0 = iso(reloj.ahora);
+  await pg.query(
+    `insert into conversaciones (linea_id, contacto_telefono, contacto_nombre, estado, creado_en, ultima_actividad)
+     select $1, '5917100' || lpad(g::text, 4, '0'), 'Masivo ' || g, 'abierto', $2, $2 from generate_series(1, 400) g`,
+    [L4, t0],
+  );
+  await pg.query(`insert into mensajes (conversacion_id, remitente, contenido, creado_en) select id, 'agente', 'Promo febrero gratis', $2 from conversaciones where linea_id = $1`, [L4, t0]);
+  const idDeMasivo = async (n: number) => (await uno(`select id from conversaciones where linea_id = $1 and contacto_nombre = $2`, [L4, `Masivo ${n}`])).id;
+  avanzar(MIN);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 250]) await escribe(await idDeMasivo(n), 'Me interesa, ¿horarios?');
+  // Uno que escribió mucho (más de 1000 mensajes: Supabase los da por páginas).
+  await pg.query(`insert into mensajes (conversacion_id, remitente, contenido, creado_en) select $1, 'cliente', 'msg ' || g, $2 from generate_series(1, 1100) g`, [await idDeMasivo(8), iso(reloj.ahora)]);
+  avanzar(MIN);
+  await escribe(await idDeMasivo(6), 'Hola, te paso los horarios', 'agente'); // ya le respondimos
+  await pg.query(`insert into mensajes (conversacion_id, remitente, contenido, creado_en, estado_entrega) values ($1, 'agente', 'No salió', $2, 'error')`, [await idDeMasivo(7), iso(reloj.ahora)]); // no le llegó: sigue esperando
+  avanzar(3 * 60 * MIN);
+  const lista = await chatsSinRespuesta(empresa, L4);
+  const nombres = lista.map((x: any) => x.nombre).sort();
+  assert.deepEqual(nombres, ['Masivo 1', 'Masivo 2', 'Masivo 250', 'Masivo 3', 'Masivo 4', 'Masivo 5', 'Masivo 7', 'Masivo 8'], 'solo los que escribieron después del masivo y no les respondimos');
+  assert.ok(lista.every((x: any) => x.linea_id === L4 && x.telefono.startsWith('5917100')), 'con su número y su teléfono');
+  // Se limpia para que no cuente en las pruebas que siguen.
+  await pg.query(`delete from conversaciones where linea_id = $1`, [L4]);
+  await pg.query(`delete from lineas_whatsapp where id = $1`, [L4]);
+}
+paso('ponerse al día con cientos de chats de un masivo: encuentra solo los que escribieron después (rápido, de a muchos chats por pedido)');
+
 // "Todos": cada número con su propia fila, a la vez (uno con muchos no deja a otro para el final).
 const { ponerseAlDia, progresoAlDia, PAUSA_AL_DIA_MS } = await import(R + 'index.ts');
 PAUSA_AL_DIA_MS.min = 0;

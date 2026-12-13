@@ -20,21 +20,29 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
   const chats = await todas((d, h) =>
     db.from('conversaciones').select('id, linea_id, contacto_telefono, contacto_nombre').in('linea_id', ids).gte('ultima_actividad', desde).order('id').range(d, h),
   );
-  // El último mensaje de cada chat (de a 10 a la vez).
+  // Antes se pedía el último mensaje de cada chat, de a 10 chats por vez: con los masivos (miles de chats
+  // tocados en 4 días) tardaba minutos y el botón "Revisar" se quedaba colgado. Ahora, de a muchos chats
+  // por pedido: primero los mensajes del cliente de estos 4 días (pocos) y, solo de esos chats, los nuestros.
+  const conv = new Map(chats.map((cv) => [cv.id, cv] as const));
+  const delCliente = await mensajesDe([...conv.keys()], desde, 'cliente');
+  const ultimoCliente = new Map<string, string>();
+  const ms = (iso: string | undefined) => (iso ? new Date(iso).getTime() : 0);
+  for (const m of delCliente) if (ms(m.creado_en) > ms(ultimoCliente.get(m.conversacion_id))) ultimoCliente.set(m.conversacion_id, m.creado_en);
+  // Un mensaje nuestro que no se entregó (por ejemplo, mandado al ID interno de WhatsApp como si fuera un
+  // teléfono) no cuenta como respuesta: el cliente sigue esperando.
+  const nuestros = await mensajesDe([...ultimoCliente.keys()], desde, 'agente');
+  const ultimoNuestro = new Map<string, number>();
+  for (const m of nuestros) {
+    if (m.estado_entrega === 'error') continue;
+    const t = ms(m.creado_en);
+    if (t > (ultimoNuestro.get(m.conversacion_id) ?? 0)) ultimoNuestro.set(m.conversacion_id, t);
+  }
   const lista: ChatSinRespuesta[] = [];
-  for (let i = 0; i < chats.length; i += 10) {
-    const grupo = chats.slice(i, i + 10);
-    const ultimos = await Promise.all(
-      grupo.map((cv) => db.from('mensajes').select('remitente, creado_en, estado_entrega').eq('conversacion_id', cv.id).order('creado_en', { ascending: false }).limit(5)),
-    );
-    grupo.forEach((cv, j) => {
-      // Un mensaje nuestro que no se entregó (por ejemplo, mandado al ID interno de WhatsApp como si fuera un
-      // teléfono) no cuenta como respuesta: el cliente sigue esperando.
-      const m = (ultimos[j].data || []).find((x) => !(x.remitente === 'agente' && x.estado_entrega === 'error'));
-      if (m?.remitente === 'cliente' && new Date(m.creado_en).getTime() >= Date.now() - VENTANA_AL_DIA_MS) {
-        lista.push({ conversacion_id: cv.id, linea_id: cv.linea_id, telefono: cv.contacto_telefono, nombre: cv.contacto_nombre, ultimo: m.creado_en });
-      }
-    });
+  for (const [id, ultimo] of ultimoCliente) {
+    // Con la misma hora exacta no se sabe cuál fue primero: se muestra (la IA igual lee el chat antes de responder).
+    if ((ultimoNuestro.get(id) ?? 0) > ms(ultimo)) continue;
+    const cv = conv.get(id)!;
+    lista.push({ conversacion_id: id, linea_id: cv.linea_id, telefono: cv.contacto_telefono, nombre: cv.contacto_nombre, ultimo });
   }
   if (!lista.length) return [];
   // Sin los que ya tienen una respuesta de la IA esperando para salir (o tu aprobación).
@@ -67,4 +75,25 @@ export async function chatsSinRespuesta(empresaId: string, lineaId: string | nul
   };
   // Primero los que esperan hace más.
   return lista.filter((x) => !yaVan.has(x.conversacion_id) && !noVa(x)).sort((a, b) => new Date(a.ultimo).getTime() - new Date(b.ultimo).getTime());
+}
+
+type MensajeCorto = { conversacion_id: string; creado_en: string; estado_entrega?: string | null };
+
+// Los mensajes de un remitente desde una fecha, en muchos chats: de a 150 chats por pedido (4 pedidos a la
+// vez) y, si un grupo tiene más de 1000 mensajes, por páginas.
+async function mensajesDe(ids: string[], desde: string, remitente: 'cliente' | 'agente'): Promise<MensajeCorto[]> {
+  const grupos: string[][] = [];
+  for (let i = 0; i < ids.length; i += 150) grupos.push(ids.slice(i, i + 150));
+  const filas: MensajeCorto[] = [];
+  for (let i = 0; i < grupos.length; i += 4) {
+    const partes = await Promise.all(
+      grupos.slice(i, i + 4).map((g) =>
+        todas<MensajeCorto>((d, h) =>
+          db.from('mensajes').select('conversacion_id, creado_en, estado_entrega').in('conversacion_id', g).eq('remitente', remitente).gte('creado_en', desde).order('id').range(d, h),
+        ),
+      ),
+    );
+    for (const p of partes) filas.push(...p);
+  }
+  return filas;
 }
