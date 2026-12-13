@@ -29,6 +29,26 @@ export function estaVinculada(lineaId: string): boolean {
   return false;
 }
 
+// Un número vinculado que se quedó "conectando" (sin QR ni código a la vista) más de este rato: la
+// reconexión se trabó (WhatsApp no contestó ni para abrir ni para cerrar). Antes quedaba así para siempre:
+// en Conexiones se veía "Conectado" (la base no se enteraba) pero no entraban ni salían mensajes.
+export const TRABADA_MS = 4 * 60_000;
+const conectandoDesde = new Map<string, number>();
+
+// ¿Hay que volver a conectarlo? (sin sesión, o con una reconexión trabada)
+export function hayQueReconectar(lineaId: string, ahora = Date.now()): boolean {
+  if (!estaVinculada(lineaId)) return false;
+  const s = obtenerSesion(lineaId);
+  if (!s) return true;
+  if (s.estado !== 'conectando' || s.qrDataUrl || s.codigo) {
+    conectandoDesde.delete(lineaId);
+    return false;
+  }
+  const desde = conectandoDesde.get(lineaId) ?? ahora;
+  conectandoDesde.set(lineaId, desde);
+  return ahora - desde >= TRABADA_MS;
+}
+
 let enUso = false;
 async function vuelta(): Promise<void> {
   if (enUso) return;
@@ -37,8 +57,9 @@ async function vuelta(): Promise<void> {
     const { data: lineas, error } = await supabase.from('lineas_whatsapp').select('id, nombre');
     if (error) return;
     for (const l of lineas ?? []) {
-      if (obtenerSesion(l.id) || !estaVinculada(l.id)) continue;
-      console.log(`🔌 [${l.id}] "${l.nombre}" estaba caído: lo reconecto solo.`);
+      if (!hayQueReconectar(l.id)) continue;
+      conectandoDesde.delete(l.id);
+      console.log(`🔌 [${l.id}] "${l.nombre}" estaba caído o con la reconexión trabada: lo reconecto solo.`);
       await iniciarConexion(l.id).catch((err) => console.error(`[${l.id}] No se pudo reconectar:`, (err as Error).message));
       await new Promise((r) => setTimeout(r, ENTRE_LINEAS_MS));
     }

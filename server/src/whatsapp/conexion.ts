@@ -161,6 +161,8 @@ export async function iniciarConexion(lineaId: string): Promise<WASocket> {
           borrarSesion(lineaId);
           await actualizarEstadoLinea(lineaId, 'desconectado');
         } else {
+          // Mientras se reconecta, la base lo dice (antes seguía "activo" y Conexiones mostraba "Conectado").
+          await actualizarEstadoLinea(lineaId, 'conectando');
           const espera = Math.min(ESPERA_BASE_MS * 2 ** (intentos - 1), ESPERA_MAXIMA_MS);
           console.log(`[${lineaId}] Reintento ${intentos}/${MAX_INTENTOS_RECONEXION} en ${espera}ms...`);
           setTimeout(() => {

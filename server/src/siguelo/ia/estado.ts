@@ -64,7 +64,13 @@ export async function estadoIA(empresaId: string): Promise<EstadoIA> {
   for (const l of lineas || []) {
     const r: Revision[] = [];
     const sesion = obtenerSesion(l.id);
-    r.push(sesion?.estado === 'activo' ? { ok: true, titulo: 'Conectado a WhatsApp' } : { ok: false, titulo: 'No está conectado a WhatsApp', detalle: 'No entran ni salen mensajes. Reconéctalo en Administrar → Conexiones.' });
+    r.push(
+      sesion?.estado === 'activo'
+        ? { ok: true, titulo: 'Conectado a WhatsApp' }
+        : sesion?.estado === 'conectando' && !sesion.qrDataUrl && !sesion.codigo
+          ? { ok: false, titulo: 'Reconectándose a WhatsApp', detalle: 'Mientras tanto no entran ni salen mensajes. Si en unos 5 minutos no se arregla, el CRM lo vuelve a intentar solo; si sigue igual, reconéctalo en Administrar → Conexiones.' }
+          : { ok: false, titulo: 'No está conectado a WhatsApp', detalle: 'No entran ni salen mensajes. Reconéctalo en Administrar → Conexiones.' },
+    );
     const negocio = await negocioDeLinea(l.id);
     if (!negocio) r.push({ ok: false, titulo: 'No está en ningún negocio', detalle: 'La IA no sabe qué responder por este número. En Administrar → Negocios, abre el negocio y elige este número.' });
     else {

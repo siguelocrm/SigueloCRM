@@ -1,3 +1,4 @@
+import { obtenerSesion } from '../../whatsapp/sesiones.js';
 import type { Request, Response } from 'express';
 import { db } from '../db.js';
 import { normalizarTexto } from '../textos.js';
@@ -105,7 +106,8 @@ const PROPIAS: Herramienta[] = [
     ejecutar: async (ctx) => {
       const [lineas, { data: etapas }] = await Promise.all([lineasQueVe(ctx), db.from('etapas_venta').select('nombre, tipo, orden').eq('empresa_id', ctx.usuario.empresa_id).order('orden')]);
       return {
-        numeros: lineas.map((l) => ({ nombre: l.nombre, telefono: l.numero ? `+${l.numero}` : null, conectado: l.estado === 'activo' })),
+        // conectado: lo que ve el servidor en vivo (la base puede ir atrasada mientras se reconecta).
+        numeros: lineas.map((l) => ({ nombre: l.nombre, telefono: l.numero ? `+${l.numero}` : null, conectado: obtenerSesion(l.id)?.estado === 'activo', ...(obtenerSesion(l.id)?.estado === 'conectando' ? { estado: 'reconectándose' } : {}) })),
         etapas: (etapas || []).map((e) => `${e.nombre}${e.tipo === 'ganada' ? ' (ganada)' : e.tipo === 'perdida' ? ' (perdida: no se les escribe)' : ''}`),
         niveles_de_interes: { nada: 'escribió y no dijo nada', interes: 'preguntó', decidiendo: 'casi se inscribe', inscrito: 'ya se inscribió' },
       };
