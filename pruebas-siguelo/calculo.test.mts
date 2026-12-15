@@ -239,4 +239,32 @@ t('si el nombre dice su cargo no se le llama secretaria', () => {
   const j = { nombre: 'Club El Alto', sucursal: 'El Alto', secretarias: [{ nombre: 'Jaci', telefono: '59176267841' }] };
   assert.equal(T.lineaSecretaria(j), '📞 Si prefieres coordinarlo directo, puedes llamar o escribir a Jaci, la secretaria de El Alto, al 76267841.');
 });
+
+// ---------- IA: si OpenAI se demora o falla un momento, reintenta una vez ----------
+{
+  const O = await import(R + 'ia/openai.ts');
+  O.PAUSA_REINTENTO_MS.valor = 0;
+  const fetchReal = globalThis.fetch;
+  const bien = { choices: [{ message: { content: '{"ok":true}' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } };
+  const con = async (respuestas: Array<() => Response>) => {
+    let n = 0;
+    globalThis.fetch = (async () => respuestas[Math.min(n++, respuestas.length - 1)]()) as typeof fetch;
+    try {
+      return { r: await O.chatJSON('sk', 'gpt-6-luna', [{ role: 'user', content: 'hola' }]), n };
+    } finally {
+      globalThis.fetch = fetchReal;
+    }
+  };
+  const json = (estado: number, cuerpo: unknown) => () => new Response(JSON.stringify(cuerpo), { status: estado });
+  const tardo = () => { const e = new Error('tardó'); e.name = 'AbortError'; throw e; };
+  for (const [nombre, primero] of [['se demoró', tardo], ['error 500', json(500, { error: { message: 'server' } })], ['pidió esperar', json(429, { error: { message: 'Rate limit' } })]] as const) {
+    const { r, n } = await con([primero as () => Response, json(200, bien)]);
+    t(`IA: ${nombre} y al segundo intento responde`, () => assert.deepEqual([r.ok, n], [true, 2]));
+  }
+  const dosVeces = await con([tardo, tardo, json(200, bien)]);
+  t('IA: si se demora dos veces, se rinde (no insiste más)', () => assert.deepEqual([dosVeces.r.ok, dosVeces.n, (dosVeces.r as any).mensaje], [false, 2, 'La IA tardó demasiado en responder.']));
+  const sinSaldo = await con([json(429, { error: { message: 'You exceeded your current quota' } }), json(200, bien)]);
+  t('IA: sin saldo no reintenta', () => assert.deepEqual([sinSaldo.r.ok, sinSaldo.n], [false, 1]));
+}
+
 console.log(`\n${ok} pruebas OK`);

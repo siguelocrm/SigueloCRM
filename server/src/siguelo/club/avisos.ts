@@ -63,8 +63,28 @@ export async function apartarComprobante(empresaId: string, c: { id: string; num
   return origen === 'reserva';
 }
 
-export async function lineaDeSucursal(empresaId: string, sucursalId: string): Promise<{ lineaId: string; negocio: { id: string; embudo_id: string | null } } | null> {
-  const { data: negocios } = await db.from('siguelo_negocios').select('id, embudo_id').eq('empresa_id', empresaId).eq('club_sucursal_id', sucursalId);
+const normal = (t: string | null | undefined) =>
+  String(t || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+
+// El negocio de una sucursal del club. Primero el que la tiene elegida (Negocios → "Sucursal en tu sistema del
+// club"). Si ninguno, por el nombre: "Quillacollo Vacaciones" es del negocio de la sucursal "Quillacollo" (en
+// vacaciones el club usa otra sucursal y sus comprobantes y saldos no salían). Solo si hay uno solo así.
+export async function lineaDeSucursal(empresaId: string, sucursalId: string, nombreSucursal?: string | null): Promise<{ lineaId: string; negocio: { id: string; embudo_id: string | null } } | null> {
+  let { data: negocios } = await db.from('siguelo_negocios').select('id, embudo_id').eq('empresa_id', empresaId).eq('club_sucursal_id', sucursalId);
+  const nombre = normal(nombreSucursal);
+  if (!negocios?.length && nombre) {
+    const { data: todos } = await db.from('siguelo_negocios').select('id, embudo_id, sucursal, club_sucursal_id').eq('empresa_id', empresaId);
+    const parecidos = (todos || []).filter((n) => {
+      const suyo = normal(n.sucursal);
+      return !!n.club_sucursal_id && !!suyo && (nombre === suyo || nombre.startsWith(`${suyo} `));
+    });
+    negocios = parecidos.length === 1 ? parecidos.map((n) => ({ id: n.id, embudo_id: n.embudo_id })) : [];
+  }
   for (const negocio of negocios || []) {
     const { data: lineas } = await db.from('siguelo_lineas').select('linea_id').eq('negocio_id', negocio.id);
     const ids = (lineas || []).map((l) => l.linea_id);
@@ -111,7 +131,7 @@ async function avisarUna(empresaId: string, c: ComprobanteNuevo): Promise<void> 
   const tutor = c.contenido.tutor;
   const telefono = telefonoDeCelular(tutor?.celular);
   if (telefono.length < 10) return; // sin celular del papá o mamá
-  const destino = await lineaDeSucursal(empresaId, c.branch_id);
+  const destino = await lineaDeSucursal(empresaId, c.branch_id, c.contenido.sucursal?.nombre);
   if (!destino) return; // la sucursal no tiene un número de WhatsApp en el CRM
   if (await viene(empresaId, telefono)) return;
   // Una renovación (ya se le mandó un comprobante antes): ya está en el grupo, no se le repite el link.

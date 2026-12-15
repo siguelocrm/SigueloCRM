@@ -389,7 +389,12 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   VACACIONES.splice(0, VACACIONES.length, { desde: '2000-01-01', hasta: '2999-12-31' });
   const horaLP = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zona, hour: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora)));
   const domingo = () => new Intl.DateTimeFormat('en-US', { timeZone: zona, weekday: 'short' }).format(new Date(reloj.ahora)) === 'Sun';
-  const hastaLas = (h: number) => { while (horaLP() !== h || domingo()) avanzar(30 * MIN); reloj.ahora -= reloj.ahora % (60 * MIN); };
+  // A la hora en punto, pero nunca para atrás (si el reloj retrocede, la fila de envío espera "hasta después").
+  const hastaLas = (h: number) => {
+    const inicio = reloj.ahora;
+    while (horaLP() !== h || domingo() || reloj.ahora - (reloj.ahora % (60 * MIN)) <= inicio) avanzar(30 * MIN);
+    reloj.ahora -= reloj.ahora % (60 * MIN);
+  };
   hastaLas(10);
   const consultasDe = () => club.consultas.filter((q) => q.fn === 'crm_comprobantes_nuevos').length;
   // Algo registrado ANTES de activarlo no se manda.
@@ -461,6 +466,27 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Pago registrado%' or texto like 'Compra registrada%' order by texto`)).rows.map((r: any) => r.texto);
   assert.equal(notas.length, 2, JSON.stringify(notas));
 
+  // En vacaciones el club usa otra sucursal ("Quillacollo Vacaciones"): sale del número de Quillacollo, por el nombre.
+  await pg.query(`update siguelo_negocios set sucursal = 'Quillacollo' where id = $1`, [negocio]);
+  const deVacaciones = inscripcion('00000000-0000-4000-8000-000000000608', 'QV-R000608', 'suc-quilla-vac', { nombre: 'Nora Rojas', celular: '70000026' }, 'Luz Rojas');
+  deVacaciones.contenido.sucursal = { ...deVacaciones.contenido.sucursal, nombre: 'Quillacollo Vacaciones', grupoWhatsapp: 'https://chat.whatsapp.com/GRUPO-VACACIONES' };
+  club.nuevos.push(deVacaciones);
+  avanzar(MIN);
+  await avisarInscripcionesClub(empresa);
+  await salida();
+  const aNora = a('59170000026');
+  assert.equal(aNora.length, 3, JSON.stringify(aNora));
+  assert.equal(aNora[0].linea, L1, 'del número de Quillacollo');
+  assert.match(aNora[2].texto, /GRUPO-VACACIONES/);
+  // Si el nombre no se parece a ninguna sucursal del CRM, no se adivina.
+  const otra = inscripcion('00000000-0000-4000-8000-000000000609', 'X1-R000609', 'suc-otra', { nombre: 'Olga Paz', celular: '70000027' }, 'Ema Paz');
+  otra.contenido.sucursal = { ...otra.contenido.sucursal, nombre: 'Sacaba' };
+  club.nuevos.push(otra);
+  avanzar(MIN);
+  await avisarInscripcionesClub(empresa);
+  await salida();
+  assert.equal(a('59170000027').length, 0, 'una sucursal que no está en el CRM no manda nada');
+
   // Fuera del horario no consulta; lo registrado de noche sale a las 8:00 del día siguiente que atiende.
   hastaLas(19);
   const consultasAntes = consultasDe();
@@ -477,7 +503,7 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   await salida();
   assert.equal(consultasDe(), consultasAntes + 1);
   assert.equal(a('59170000025').length, 3, 'lo de la noche le llega a las 8:00, con el link del grupo');
-  paso('lo que registras directo en tu sistema (inscripciones, pagos y compras): al papá o mamá le llega su comprobante en PDF (y al inscribirse, el link del grupo), desde el número de su sucursal, una sola vez, solo mientras atiende el club (vacaciones: lunes a sábado 8–19; clases: lunes, miércoles y viernes 14–19 y sábado 9–12)');
+  paso('lo que registras directo en tu sistema (inscripciones, pagos y compras): al papá o mamá le llega su comprobante en PDF (y al inscribirse, el link del grupo), desde el número de su sucursal, una sola vez, solo mientras atiende el club (vacaciones: lunes a sábado 8–19; clases: lunes, miércoles y viernes 14–19 y sábado 9–12); "Quillacollo Vacaciones" sale del número de Quillacollo');
 }
 
 // ---------- 9. Sin el permiso «Consultas del CRM», el CRM sigue como antes ----------

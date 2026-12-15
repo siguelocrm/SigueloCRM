@@ -91,7 +91,7 @@ async function mandarUno(empresaId: string, fecha: string, f: FamiliaConSaldo): 
   if (telefono.length < 10) return;
   const ref = referencia(fecha, f);
   if (await yaSeMando(empresaId, telefono, ref)) return;
-  const destino = await lineaDeSucursal(empresaId, f.branch_id);
+  const destino = await lineaDeSucursal(empresaId, f.branch_id, f.sucursal);
   if (!destino) return; // la sucursal no tiene un número de WhatsApp en el CRM
   const contacto = await contactoDe(empresaId, telefono, f.tutor?.trim() || null);
   const ahora = new Date().toISOString();

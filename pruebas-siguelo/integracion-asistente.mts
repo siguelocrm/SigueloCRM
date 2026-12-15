@@ -123,7 +123,7 @@ await msg(conv2, 'cliente', 'Info por favor');
 en(T0 + 3 * DIA + 5 * MIN);
 await motor();
 en(T0 + 4 * DIA + 6 * MIN);
-fallar = 1;
+fallar = 2; // falla también el reintento
 await cola();
 assert.equal(enviados.at(-1)!.texto, 'Hola Olga, ¿pudiste ver la información?');
 paso('si la IA falla, sale el mensaje tal como lo escribiste');

@@ -5,6 +5,10 @@ import { limpiarTextos, sinMedioEmoji } from '../textos.js';
 
 const API = 'https://api.openai.com/v1';
 const ESPERA_MAX_MS = 45_000;
+// Leer un chat: con toda la información del negocio el modelo a veces pasa los 45 s (sobre todo en horas
+// de mucho uso de OpenAI). Se le da más tiempo y, si igual se demora o OpenAI falla un momento, se reintenta una vez.
+export const ESPERA_CHAT_MS = { primero: 75_000, reintento: 90_000 };
+export const PAUSA_REINTENTO_MS = { valor: 3_000 };
 
 // Un mensaje puede llevar partes: texto, una imagen o un PDF (para leer comprobantes).
 export type ParteChat =
@@ -17,9 +21,9 @@ export type ResultadoChat = { ok: true; json: Record<string, unknown>; uso: Uso 
 
 type Respuesta = { estado: number; datos: any; error?: string };
 
-async function pedir(ruta: string, clave: string, cuerpo?: unknown): Promise<Respuesta> {
+async function pedir(ruta: string, clave: string, cuerpo?: unknown, esperaMs = ESPERA_MAX_MS): Promise<Respuesta> {
   const control = new AbortController();
-  const t = setTimeout(() => control.abort(), ESPERA_MAX_MS);
+  const t = setTimeout(() => control.abort(), esperaMs);
   try {
     const r = await fetch(API + ruta, {
       method: cuerpo ? 'POST' : 'GET',
@@ -72,9 +76,17 @@ export async function chatJSON(clave: string, modelo: string, mensajes: MensajeC
   const cuerpo: Record<string, unknown> = { model: modelo, messages: mensajes, response_format: { type: 'json_object' } };
   if (/^(gpt-[5-9]|o\d)/.test(modelo)) cuerpo.reasoning_effort = 'low';
   let res: Respuesta = { estado: 0, datos: null };
-  for (let intento = 0; intento < 3; intento++) {
-    res = await pedir('/chat/completions', clave, cuerpo);
+  let reintento = false;
+  for (let intento = 0; intento < 4; intento++) {
+    res = await pedir('/chat/completions', clave, cuerpo, reintento ? ESPERA_CHAT_MS.reintento : ESPERA_CHAT_MS.primero);
     const m: string = res.datos?.error?.message || '';
+    // Se demoró, se cortó la conexión, OpenAI falló (5xx) o pidió esperar un momento (no por falta de saldo): otra vez, una sola.
+    const pasajero = res.estado === 0 || res.estado >= 500 || (res.estado === 429 && !/quota|billing|credit/i.test(m));
+    if (pasajero && !reintento) {
+      reintento = true;
+      await new Promise((r) => setTimeout(r, PAUSA_REINTENTO_MS.valor));
+      continue;
+    }
     if (res.estado === 400 && cuerpo.reasoning_effort && /reasoning/i.test(m)) {
       delete cuerpo.reasoning_effort;
       continue;

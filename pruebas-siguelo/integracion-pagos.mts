@@ -240,7 +240,7 @@ paso('cuando el cliente quiere pagar, la IA le manda el QR del curso');
 const gabi = await chat('59170000007', 'Gabi');
 await foto(gabi.conv, 'gabi.jpg');
 avanzar(5_000);
-fallar = 3;
+fallar = 6; // 3 veces (cada vez la IA reintenta una sola vez: 2 fallos por vez)
 await revisarPagos(await config());
 assert.equal((await pagoDe(gabi.contacto)).estado, 'leyendo');
 for (let i = 0; i < 2; i++) {
