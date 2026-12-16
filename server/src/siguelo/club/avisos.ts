@@ -120,6 +120,16 @@ export async function contactoDe(empresaId: string, telefono: string, nombre: st
   return nuevo ?? null;
 }
 
+// Ya es del club (o compró): pasa a la etapa ganada, así no le llegan recordatorios ni
+// reactivaciones de venta. Devuelve el texto para el registro (vacío si ya estaba ahí).
+export async function pasarAGanada(empresaId: string, contacto: { id: string; etapa_id: string | null } | null, embudoId: string | null): Promise<string> {
+  if (!contacto) return '';
+  const ganada = (await etapasDelEmbudo(empresaId, embudoId)).find((e) => e.tipo === 'ganada');
+  if (!ganada || ganada.id === contacto.etapa_id) return '';
+  await cambiarEtapa(empresaId, contacto.id, ganada);
+  return ` · pasó a "${ganada.nombre}"`;
+}
+
 async function linkDelGrupo(empresaId: string, negocioId: string, c: ComprobanteNuevo): Promise<string | null> {
   const delClub = c.contenido.sucursal?.grupoWhatsapp?.trim();
   if (delClub) return delClub;
@@ -180,15 +190,7 @@ async function avisarUna(empresaId: string, c: ComprobanteNuevo): Promise<void> 
     await db.from('siguelo_club_enviados').delete().eq('empresa_id', empresaId).eq('comprobante_id', c.id);
     return;
   }
-  // Ya es del club (o compró): pasa a la etapa ganada (así no le llegan recordatorios de venta).
-  let etapa = '';
-  if (contacto) {
-    const ganada = (await etapasDelEmbudo(empresaId, destino.negocio.embudo_id)).find((e) => e.tipo === 'ganada');
-    if (ganada && ganada.id !== contacto.etapa_id) {
-      await cambiarEtapa(empresaId, contacto.id, ganada);
-      etapa = ` · pasó a "${ganada.nombre}"`;
-    }
-  }
+  const etapa = await pasarAGanada(empresaId, contacto, destino.negocio.embudo_id);
   const nombres = [...new Set((c.contenido.lineas || []).map((l) => l.estudiante))].join(', ');
   await registrar(
     empresaId,

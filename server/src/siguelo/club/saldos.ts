@@ -4,7 +4,7 @@ import { MIN, aMinutos, partes } from '../horario.js';
 import { registrar } from '../registro.js';
 import { LINEA_NO_CONECTADA } from '../ia/salida.js';
 import { configClub, rpcVendedor, type ConfigClub } from './club.js';
-import { contactoDe, lineaDeSucursal, telefonoDeCelular } from './avisos.js';
+import { contactoDe, lineaDeSucursal, pasarAGanada, telefonoDeCelular } from './avisos.js';
 
 // Recordatorio de saldo pendiente (pedido del Director, 2026-12-11). Cada día que un hijo
 // que debe tiene clase, al papá o mamá le llega, desde el número de su sucursal, un mensaje
@@ -117,8 +117,10 @@ async function mandarUno(empresaId: string, fecha: string, f: FamiliaConSaldo): 
     console.error('Club: no se pudo dejar el recordatorio de saldo:', error.message);
     return;
   }
+  // Es una familia del club: que no le lleguen mensajes de venta (reactivaciones, remarketing).
+  const etapa = await pasarAGanada(empresaId, contacto, destino.negocio.embudo_id);
   const nombres = [...new Set(f.cursos.map((k) => primerNombre(k.estudiante)))].join(', ');
-  await registrar(empresaId, contacto?.id ?? null, 'pago', `Recordatorio de saldo pendiente (${monto(f.saldo)}${nombres ? `, ${nombres}` : ''}) antes de su clase de las ${hora(f.primera_clase)}.`);
+  await registrar(empresaId, contacto?.id ?? null, 'pago', `Recordatorio de saldo pendiente (${monto(f.saldo)}${nombres ? `, ${nombres}` : ''}) antes de su clase de las ${hora(f.primera_clase)}${etapa}.`);
 }
 
 // Cada minuto (en la vuelta de pagos): a quién le toca hoy su recordatorio.

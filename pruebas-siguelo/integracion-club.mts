@@ -590,9 +590,12 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   assert.equal(a('59170000031').length, 0, 'si pagó antes de su hora, no le llega');
   assert.equal(a('59170000033').length, 1, 'clase a las 15:00 → sale a las 10:00');
   const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Recordatorio de saldo%' order by texto`)).rows.map((r: any) => r.texto);
-  assert.ok(notas.includes('Recordatorio de saldo pendiente (Bs 150, Luis, Ana) antes de su clase de las 9:30.'), JSON.stringify(notas));
+  assert.ok(notas.includes('Recordatorio de saldo pendiente (Bs 150, Luis, Ana) antes de su clase de las 9:30 · pasó a "Venta Ganada".'), JSON.stringify(notas));
   const contacto = await uno(`select nombre from contactos where empresa_id = $1 and telefono = '59170000030'`, [empresa]);
   assert.equal(contacto.nombre, 'Marta Rojas Vda.', 'queda como contacto');
+  // Es una familia del club: pasa a la etapa ganada (sin reactivaciones ni remarketing de venta).
+  const etapaMarta = await uno(`select e.tipo from contactos c join etapas_venta e on e.id = c.etapa_id where c.empresa_id = $1 and c.telefono = '59170000030'`, [empresa]);
+  assert.equal(etapaMarta?.tipo, 'ganada', 'el recordatorio de saldo la deja en la etapa ganada');
   assert.ok(consultas() <= 12, `pocas consultas al club (${consultas()})`);
 
   // Al día siguiente (otro día de clase) se repite, hasta que pague.
