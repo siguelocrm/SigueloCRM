@@ -164,6 +164,11 @@ assert.ok(!(await herramienta('editar_masivo', { id: m.id, maximo_diario: 1200 }
 assert.equal((await uno(`select maximo_diario from siguelo_masivos where id = $1`, [m.id])).maximo_diario, 1200);
 await herramienta('editar_masivo', { id: m.id, maximo_diario: 5000 });
 assert.equal((await uno(`select maximo_diario from siguelo_masivos where id = $1`, [m.id])).maximo_diario, 2000, 'más de 2000 queda en 2000');
+// En pausa desde que se creó (todavía no mandó nada): se puede cambiar cuándo empieza.
+assert.ok(!(await herramienta('editar_masivo', { id: m.id, empieza_en: '2030-01-06T08:00:00-04:00' })).error);
+assert.equal(new Date((await uno(`select inicia_en from siguelo_masivos where id = $1`, [m.id])).inicia_en).toISOString(), '2030-01-06T12:00:00.000Z', 'cambia cuándo empieza');
+assert.ok(!(await herramienta('editar_masivo', { id: m.id, empieza_en: new Date(Date.now() - 60_000).toISOString() })).error);
+assert.ok(new Date((await uno(`select inicia_en from siguelo_masivos where id = $1`, [m.id])).inicia_en).getTime() < Date.now(), 'y puede empezar ya');
 const empezar = await herramienta('cambiar_masivo', { id: m.id, accion: 'empezar' });
 assert.equal(empezar.datos.ahora, 'en marcha');
 m = await uno(`select * from siguelo_masivos where id = $1`, [m.id]);

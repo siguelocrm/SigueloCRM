@@ -234,8 +234,13 @@ export const manejarAccion: Manejador = async (req, res) => {
     cambios.pausa_max_seg = Math.max(pausaMin, c.pausa_max_seg !== undefined ? entero(c.pausa_max_seg, 20, 3600, m.pausa_max_seg) : m.pausa_max_seg);
     if (c.maximo_diario !== undefined) cambios.maximo_diario = entero(c.maximo_diario, 1, MAXIMO_DIARIO_TOPE, m.maximo_diario);
     if (c.adaptar !== undefined) cambios.adaptar = c.adaptar === true;
-    // Solo uno que todavía no empezó puede cambiar cuándo empieza.
-    if (c.inicia_en !== undefined && m.estado === 'programado' && typeof c.inicia_en === 'string' && !Number.isNaN(Date.parse(c.inicia_en))) cambios.inicia_en = new Date(c.inicia_en).toISOString();
+    // Solo uno que todavía no mandó nada puede cambiar cuándo empieza (también si está en pausa
+    // desde que se creó, o ya lo empezaste pero su hora todavía no llega).
+    if (c.inicia_en !== undefined && typeof c.inicia_en === 'string' && !Number.isNaN(Date.parse(c.inicia_en))) {
+      const { count } = await db.from('siguelo_masivo_envios').select('id', { count: 'exact', head: true }).eq('masivo_id', m.id).neq('estado', 'pendiente');
+      if (m.estado === 'programado' || !count) cambios.inicia_en = new Date(c.inicia_en).toISOString();
+      else return res.status(400).json({ error: 'Ese envío ya empezó a mandar: ya no se puede cambiar cuándo empieza.' });
+    }
     const { error } = await db.from('siguelo_masivos').update(cambios).eq('id', m.id);
     if (error) return res.status(500).json({ error: `No se pudo guardar: ${error.message}` });
     despertarMasivos();
