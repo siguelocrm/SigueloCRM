@@ -3,7 +3,7 @@ import { fechaDe, instante } from '../horario.js';
 import { olvidarNegocios } from '../negocios.js';
 import { llamar, olvidarCache } from './config.js';
 import { REGLA_ESTILO, describirEstilo } from './contexto.js';
-import type { Adaptar, AjustesRow, EtapaConfigRow, IaRow, MensajeAsistenteRow, NegocioRow, PalabrasEtapa, Secuencia } from '../tipos.js';
+import type { Adaptar, AjustesNumero, AjustesRow, EtapaConfigRow, IaRow, MensajeAsistenteRow, NegocioRow, PalabrasEtapa, Secuencia } from '../tipos.js';
 import { recortarTexto, textoSecretarias } from '../textos.js';
 import { CONSULTAS, EXPLICACION_RESULTADOS, consultarDatos } from './datos.js';
 import { FRASES_COMUNES, frasesDe, frasesParaDetectar, limpiarFrases, olvidarFrases, revisarChatsAnteriores, type Frase } from '../anuncios.js';
@@ -31,6 +31,15 @@ const MAX_ACCIONES = 10;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const recortar = recortarTexto;
+
+// Lo propio de cada número en el seguimiento (Seguimiento → Ajustes → "Cada número").
+function textoPorNumero(aj: AjustesRow, lineas: { id: string; nombre: string | null }[]): string {
+  const partes = Object.entries(aj.por_numero ?? {}).flatMap(([id, p]) => {
+    const cosas = [p.pausado ? 'EN PAUSA (no manda recordatorios ni reactivaciones)' : '', typeof p.maximo_diario === 'number' ? `máximo ${p.maximo_diario} por día` : '', typeof p.pausa_min_seg === 'number' || typeof p.pausa_max_seg === 'number' ? `pausa ${p.pausa_min_seg ?? aj.pausa_min_seg}–${p.pausa_max_seg ?? aj.pausa_max_seg} s` : ''].filter(Boolean);
+    return cosas.length ? [`"${lineas.find((l) => l.id === id)?.nombre ?? '?'}": ${cosas.join(', ')}`] : [];
+  });
+  return partes.length ? `; por número: ${partes.join('; ')}` : '';
+}
 const horasATexto = (h: number) => (h >= 24 && h % 24 === 0 ? `${h / 24} ${h === 24 ? 'día' : 'días'}` : `${h} h`);
 const listaY = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
 const comoModo = (cual: 'recordatorios' | 'reactivacion', modo: string) =>
@@ -181,7 +190,7 @@ export async function leerEstado(c: Config): Promise<Estado> {
   });
   const texto = `ESTADO ACTUAL (${fecha(new Date(ahora).toISOString())}, zona ${c.zona}):
 
-SEGUIMIENTO: ${!aj ? 'todavía no se configuró' : `${aj.activo ? (aj.pausado ? `en pausa (${aj.motivo_pausa || 'a mano'})` : 'activo') : 'apagado'}; horario ${aj.hora_inicio} a ${aj.hora_fin}; máximo ${aj.maximo_diario} por día por número; pausa entre envíos ${aj.pausa_min_seg}–${aj.pausa_max_seg} s; mínimo ${aj.min_entre_misma_persona_min} min entre dos mensajes automáticos a la misma persona; no recuerda a quien escribió hace menos de ${aj.no_recordar_si_escribio_horas} h; stop: ${aj.stop?.activo ? JSON.stringify(aj.stop.palabras) : 'apagado'}; la IA adapta los mensajes: ${aj.adaptar?.activo ? `sí (recordatorios: ${aj.adaptar.recordatorios ? 'sí' : 'no'}, reactivaciones: ${aj.adaptar.reactivaciones ? 'sí' : 'no'})${aj.adaptar.instrucciones ? `, instrucciones: "${recortar(aj.adaptar.instrucciones, 300)}"` : ''}` : 'no'}`}
+SEGUIMIENTO: ${!aj ? 'todavía no se configuró' : `${aj.activo ? (aj.pausado ? `en pausa (${aj.motivo_pausa || 'a mano'})` : 'activo') : 'apagado'}; horario ${aj.hora_inicio} a ${aj.hora_fin}; máximo ${aj.maximo_diario} por día por número; pausa entre envíos ${aj.pausa_min_seg}–${aj.pausa_max_seg} s; mínimo ${aj.min_entre_misma_persona_min} min entre dos mensajes automáticos a la misma persona; no recuerda a quien escribió hace menos de ${aj.no_recordar_si_escribio_horas} h; stop: ${aj.stop?.activo ? JSON.stringify(aj.stop.palabras) : 'apagado'}; la IA adapta los mensajes: ${aj.adaptar?.activo ? `sí (recordatorios: ${aj.adaptar.recordatorios ? 'sí' : 'no'}, reactivaciones: ${aj.adaptar.reactivaciones ? 'sí' : 'no'})${aj.adaptar.instrucciones ? `, instrucciones: "${recortar(aj.adaptar.instrucciones, 300)}"` : ''}` : 'no'}${textoPorNumero(aj, lineasR.data || [])}`}
 Hoy salieron ${enviadosHoy} mensajes de seguimiento y hay ${colaR.count ?? 0} pendientes en la cola.
 
 ETAPAS (id: nombre, embudo) Y SUS MENSAJES (generales, para todos los negocios):
@@ -225,6 +234,7 @@ export const ESQUEMA = `Acciones que puedes proponer en "acciones" (se hacen rec
    - "horas" en horas (1 día = 24, 3 días = 72). Si el dueño dice "a la 1, 3, 5 y 8 horas" o "al día 1, 3 y 5", usa "origen" (cada número contado desde el inicio) con esos mismos números. Usa "encadenado" solo si dice "cada X horas" o "X horas después del anterior".
    - "textos": una lista de variantes por cada mensaje, en el mismo orden que "horas". Si la etapa ya tiene textos para esos mensajes y el dueño no pidió cambiarlos, no mandes "textos" (se conservan). Si hay mensajes nuevos sin texto, o te pide textos nuevos, escríbelos tú (2 variantes cada uno), cortos, naturales para WhatsApp, basados en la información del negocio, con {nombre} si sirve, y terminando con una pregunta fácil de responder.
 2. Ajustes del seguimiento: {"tipo": "seguimiento", "activo": true/false, "pausado": true/false, "hora_inicio": "08:00", "hora_fin": "20:00", "maximo_diario": 30, "pausa_min_seg": 45, "pausa_max_seg": 120, "min_entre_misma_persona_min": 60, "no_recordar_si_escribio_horas": 24, "stop": {"activo": true, "palabras": ["stop", "baja"], "parecidas": ["no me escriban más"], "respuesta": "Listo, no te escribimos más 🙏"}} (solo lo que cambia)
+   Solo para UN número: {"tipo": "seguimiento", "numero": "nombre del número", "pausado": true/false, "maximo_diario": 100, "pausa_min_seg": 45, "pausa_max_seg": 120} (ese número no manda recordatorios ni reactivaciones mientras esté pausado; los demás siguen igual)
 3. Que la IA adapte los mensajes de seguimiento: {"tipo": "adaptar", "activo": true/false, "recordatorios": true/false, "reactivaciones": true/false, "instrucciones": "texto"} (solo lo que cambia)
 4. Ajustes de la IA: {"tipo": "ia", "activa": true/false, "modo": "apagado" | "borrador" | "automatico", "firma": "texto", "instrucciones": "texto", "desde": "08:00", "hasta": "22:00", "max_respuestas_dia": 150, "max_por_cliente_dia": 10, "estilo": {"tono": ${Object.keys(REGLA_ESTILO.tono).map((x) => `"${x}"`).join(' | ')}, "trato": "tu" | "usted", "emojis": ${Object.keys(REGLA_ESTILO.emojis).map((x) => `"${x}"`).join(' | ')}, "largo": ${Object.keys(REGLA_ESTILO.largo).map((x) => `"${x}"`).join(' | ')}, "saltos": ${Object.keys(REGLA_ESTILO.saltos).map((x) => `"${x}"`).join(' | ')}, "usar_nombre": true/false}, "acciones": {"mover_etapa": true/false, "no_quiere_mas": true/false, "respuestas_rapidas": true/false, "grupos": true/false}, "avisos_desde": "nombre de uno de los NÚMEROS DE WHATSAPP" (todos los avisos a tu número personal salen de ese número) o "" (desde el número del cliente)} (solo lo que cambia)
 5. Ficha de un negocio: {"tipo": "ficha", "negocio": "n1", "info_ia": "texto completo nuevo" o "agregar": "texto para agregar al final", "horario": "...", "direccion": "...", "zonas": "...", "secretarias": [{"nombre": "Ana (turno mañana)", "telefono": "70000000"}] (la lista completa de secretarias de la sucursal: la IA le da su número al cliente que pide algo muy puntual, para que llame o coordine directo; [] = ninguna)} (solo lo que cambia)
@@ -272,6 +282,28 @@ export function validar(a: Record<string, unknown>, e: Estado): Accion | string 
       ? `${nombre} de "${etapa.nombre}"${para}: ${pasos.length} ${pasos.length === 1 ? 'mensaje' : 'mensajes'} a ${listaY(pasos.map((p) => horasATexto(p.horas)))}, ${comoModo(cual, modo)}${nuevos.length ? ', con textos nuevos' : ''}`
       : `Apagar ${nombre.toLowerCase()} de "${etapa.nombre}"${para}`;
     return { tipo, descripcion, etapa_id: etapa.id, negocio_id: negocio?.id ?? null, cual, secuencia: { activa, modo, pasos: activa ? pasos : actual } };
+  }
+
+  if (tipo === 'seguimiento' && typeof a.numero === 'string' && a.numero.trim()) {
+    const buscado = a.numero.trim().toLowerCase();
+    const linea = e.lineas.find((l) => l.nombre.trim().toLowerCase() === buscado) ?? e.lineas.find((l) => l.nombre.toLowerCase().includes(buscado));
+    if (!linea) return `no hay un número de WhatsApp llamado "${a.numero}"`;
+    const antes = e.ajustes?.por_numero?.[linea.id] ?? {};
+    const propio: AjustesNumero = { ...antes };
+    const partes: string[] = [];
+    if (typeof a.pausado === 'boolean') { propio.pausado = a.pausado; partes.push(a.pausado ? 'ponerlo en pausa' : 'quitarle la pausa'); }
+    const n = (k: 'maximo_diario' | 'pausa_min_seg' | 'pausa_max_seg', max: number, texto: (v: number) => string) => {
+      if (a[k] === undefined) return;
+      const v = entero(a[k], 0, max);
+      if (v === null) return;
+      propio[k] = v;
+      partes.push(texto(v));
+    };
+    n('maximo_diario', 1000, (v) => `máximo ${v} mensajes por día`);
+    n('pausa_min_seg', 3600, (v) => `pausa mínima ${v} s`);
+    n('pausa_max_seg', 3600, (v) => `pausa máxima ${v} s`);
+    if (!partes.length) return `no hay nada que cambiar en el seguimiento del número "${linea.nombre}"`;
+    return { tipo, descripcion: `Seguimiento del número "${linea.nombre}": ${listaY(partes)}`, cambios: { por_numero: { ...(e.ajustes?.por_numero ?? {}), [linea.id]: propio } } };
   }
 
   if (tipo === 'seguimiento') {

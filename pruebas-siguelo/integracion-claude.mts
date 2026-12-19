@@ -253,6 +253,29 @@ const iaFila = await uno(`select acciones from siguelo_ia where empresa_id = $1`
 assert.deepEqual([iaFila.acciones.mover_etapa, iaFila.acciones.no_quiere_mas], [true, true]);
 paso('ve toda la configuración y la cambia solo con "aplicar" (stop y que la IA mueva de etapa)');
 
+// Pausar el seguimiento de UN número (los demás siguen).
+{
+  const prop = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'seguimiento', numero: 'quillacollo', pausado: true }] });
+  assert.equal(prop.datos.aplicado, false);
+  assert.ok(prop.datos.cambiaria.some((x: string) => /Seguimiento del número "Quillacollo": ponerlo en pausa/.test(x)), JSON.stringify(prop.datos));
+  const no = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'seguimiento', numero: 'Tarija', pausado: true }], aplicar: true });
+  assert.equal(no.datos.aplicado, false);
+  assert.match(no.datos.problemas[0], /no hay un número de WhatsApp llamado "Tarija"/);
+  const si = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'seguimiento', numero: 'Quillacollo', pausado: true }], aplicar: true });
+  assert.equal(si.datos.aplicado, true, JSON.stringify(si.datos));
+  const fila = await uno(`select pausado, por_numero, stop from siguelo_ajustes where empresa_id = $1`, [empresa]);
+  assert.equal(fila.pausado, false, 'el seguimiento general sigue');
+  assert.equal(fila.por_numero[L1].pausado, true);
+  assert.equal(fila.por_numero[L2], undefined, 'Cercado no se toca');
+  assert.equal(fila.stop.activo, true, 'lo demás de los ajustes queda igual');
+  assert.match((await herramienta('ver_configuracion')).texto, /por número: "Quillacollo": EN PAUSA/);
+  const otra = await herramienta('cambiar_configuracion', { acciones: [{ tipo: 'seguimiento', numero: 'Cercado', maximo_diario: 50 }], aplicar: true });
+  assert.equal(otra.datos.aplicado, true);
+  const fila2 = await uno(`select por_numero from siguelo_ajustes where empresa_id = $1`, [empresa]);
+  assert.deepEqual([fila2.por_numero[L1].pausado, fila2.por_numero[L2].maximo_diario], [true, 50], 'cambiar otro número no borra la pausa del primero');
+}
+paso('pausa el seguimiento de un solo número');
+
 // La secretaria de una sucursal, desde Claude.
 {
   await pg.query(`insert into siguelo_negocios (empresa_id, nombre, sucursal) values ($1, 'Club Quillacollo', 'Quillacollo')`, [empresa]);
