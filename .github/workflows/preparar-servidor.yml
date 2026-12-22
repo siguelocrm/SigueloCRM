@@ -1,0 +1,64 @@
+# Prepara un servidor nuevo (Contabo u otro con Ubuntu 24.04) para el CRM.
+# Se corre a mano: Actions → "Preparar servidor" → Run workflow.
+#
+# Necesita estos secretos (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST        la IP del servidor nuevo
+#   VPS_ROOT_PASSWORD  la contraseña de root del servidor (solo la primera vez;
+#                      después GitHub entra con la llave)
+#   DEPLOY_USER, DEPLOY_KEY  los mismos que ya usa "Publicar CRM"
+# Nunca se muestra ningún secreto en el registro.
+name: Preparar servidor
+
+on:
+  workflow_dispatch:
+    inputs:
+      dominio:
+        description: 'Dominio del CRM (por ejemplo crm.clubinfinitychess.com). Vacío = solo por la IP.'
+        required: false
+        default: ''
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Preparar el servidor
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          SSHPASS: ${{ secrets.VPS_ROOT_PASSWORD }}
+          DOMINIO: ${{ inputs.dominio }}
+        run: |
+          set -euo pipefail
+          host="$(printf '%s' "$DEPLOY_HOST" | tr -d '[:space:]')"
+          usuario="$(printf '%s' "$DEPLOY_USER" | tr -d '[:space:]')"
+          dominio="$(printf '%s' "$DOMINIO" | tr -d '[:space:]')"
+          [[ -z "$dominio" || "$dominio" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "::error::El dominio '$dominio' no parece válido."; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > ~/.ssh/despliegue
+          chmod 600 ~/.ssh/despliegue
+          publica="$(ssh-keygen -y -f ~/.ssh/despliegue)"
+          opciones=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=30)
+
+          # Primero con la llave (si ya se preparó antes); si no, con la contraseña de root.
+          if ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes "${opciones[@]}" "root@$host" true 2>/dev/null; then
+            entrar=(ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes "${opciones[@]}")
+            echo "Entro con la llave."
+          else
+            [ -n "$SSHPASS" ] || { echo "::error::Falta el secreto VPS_ROOT_PASSWORD (la contraseña de root del servidor)."; exit 1; }
+            sudo apt-get install -yq sshpass >/dev/null
+            entrar=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no "${opciones[@]}")
+            echo "Entro con la contraseña de root."
+          fi
+          "${entrar[@]}" "root@$host" "bash -s -- '$usuario' '$publica' '$dominio'" < scripts/preparar-servidor.sh
+
+          # Comprobar que GitHub ya puede publicar con el usuario del CRM.
+          ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes "${opciones[@]}" "$usuario@$host" 'command -v publicar && node -v && pm2 -v'
+          echo "✓ Listo. Ahora corre \"Publicar CRM\" (Actions → Publicar CRM → Run workflow)."
