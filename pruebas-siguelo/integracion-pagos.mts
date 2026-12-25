@@ -288,5 +288,72 @@ paso('otro comprobante del mismo cliente sin que contestes usa el mismo código 
   paso('si pagó a otra cuenta (por ejemplo, la de otra sucursal) no se rechaza: queda para que lo revises');
 }
 
+// ---------- 10. Varios packs con el mismo precio y el mismo QR: decide el QR que se le mandó ----------
+{
+  const ids: Record<string, string> = {};
+  for (const [nombre, precio] of [['Exploradores', 35], ['Aventureros', 35], ['Pack de Dibujo', 25], ['Pack de Ingles', 25]] as const)
+    ids[nombre] = (await uno(
+      `insert into siguelo_cursos (empresa_id, negocio_id, nombre, precio, moneda, qr_url, destinatario, cuenta, link_grupo, datos)
+       values ($1, $2, $3, $4, 'Bs', $5, 'Juan Perez Gomez', '10000012345678', $6, '[]'::jsonb) returning id`,
+      [empresa, negocio, nombre, precio, `https://falso/qr${precio}.jpg`, `https://falso/entrega/${nombre.replace(/ /g, '-')}`],
+    )).id;
+  let n = 0;
+  const mandaQr = async (c: { conv: string; contacto: string }, tel: string, nombre: string, estado = 'enviado') => {
+    avanzar(MIN);
+    await pg.query(
+      `insert into siguelo_ia_salida (empresa_id, conversacion_id, contacto_id, linea_id, telefono, origen, referencia, tipo, estado, creado_en) values ($1, $2, $3, $4, $5, 'qr', $6, 'imagen', $7, $8)`,
+      [empresa, c.conv, c.contacto, L1, tel, ids[nombre], estado, iso(reloj.ahora)],
+    );
+  };
+  const paga = async (c: { conv: string; contacto: string }, monto: string, extra: Record<string, unknown> = {}) => {
+    avanzar(MIN);
+    await foto(c.conv, `pack${++n}.jpg`);
+    avanzar(5_000);
+    comprobante = buenComprobante({ monto, glosa: '', transaccion: `TX-PACK-${n}`, ...extra });
+    await revisarPagos(await config());
+    return pagoDe(c.contacto);
+  };
+  const t1 = '59170000021';
+  const c1 = await chat(t1, 'Rosa');
+  await mandaQr(c1, t1, 'Aventureros');
+  p = await paga(c1, '35,00');
+  assert.equal(p.curso_id, ids['Aventureros']);
+  assert.equal(p.estado, 'inscrito');
+  await salida();
+  assert.match(a(t1).map((m) => m.texto).join('\n'), /entrega\/Aventureros/);
+  assert.doesNotMatch(a(t1).map((m) => m.texto).join('\n'), /entrega\/Exploradores/);
+  paso('dos packs de Bs 35 con el mismo QR: entrega el del QR que se le mandó');
+
+  await mandaQr(c1, t1, 'Pack de Dibujo');
+  assert.equal((await paga(c1, '25,00')).curso_id, ids['Pack de Dibujo']);
+  await mandaQr(c1, t1, 'Pack de Ingles');
+  p = await paga(c1, '25,00');
+  assert.equal(p.curso_id, ids['Pack de Ingles'], 'el que ya compró no cuenta');
+  assert.equal(p.estado, 'inscrito');
+  paso('compra uno de Bs 25 y después otro: cada pago entrega el suyo');
+
+  const c2 = await chat('59170000022', 'Luis');
+  await mandaQr(c2, '59170000022', 'Pack de Dibujo');
+  await mandaQr(c2, '59170000022', 'Pack de Ingles');
+  p = await paga(c2, '25,00');
+  assert.equal(p.estado, 'revisar');
+  assert.equal(p.curso_id, null);
+  paso('si pidió dos distintos del mismo precio, no adivina: queda para revisar');
+
+  const c3 = await chat('59170000023', 'Sara');
+  p = await paga(c3, '35,00');
+  assert.equal(p.estado, 'revisar', 'nadie le mandó un QR');
+  const c4 = await chat('59170000024', 'Teo');
+  await mandaQr(c4, '59170000024', 'Exploradores', 'cancelado');
+  assert.equal((await paga(c4, '35,00')).estado, 'revisar', 'un QR que no salió no cuenta');
+  const c5 = await chat('59170000025', 'Vera');
+  await mandaQr(c5, '59170000025', 'Exploradores');
+  assert.equal((await paga(c5, '35,00', { glosa: 'AVENTUREROS' })).curso_id, ids['Aventureros'], 'la glosa manda');
+  const c6 = await chat('59170000026', 'Zoe');
+  await mandaQr(c6, '59170000026', 'Exploradores');
+  assert.notEqual((await paga(c6, '20,00')).estado, 'inscrito', 'pagó de menos');
+  paso('sin QR enviado o con otro monto no entrega nada; si hay glosa, manda la glosa');
+}
+
 console.log(`\n${ok} pasos OK · mensajes "enviados":`);
 for (const e of enviados) console.log('  →', e.jid, JSON.stringify(e.texto), e.imagen ?? '');

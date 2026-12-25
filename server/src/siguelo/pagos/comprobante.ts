@@ -193,3 +193,21 @@ export function elegirCurso<T extends Pick<CursoRow, 'id' | 'nombre' | 'precio'>
   if (sinPrecio.length === 1) return sinPrecio[0];
   return null;
 }
+
+// Varios cursos con el mismo precio (y un mismo QR): el que se le mandó a este cliente.
+// "enviados": los QR que recibió, del más nuevo al más viejo. "comprados": los que ya pagó (no cuentan).
+// Si en el último día recibió el de dos distintos que aún no compró, no se adivina: queda para revisar.
+const MISMO_MOMENTO_MS = 24 * 3600_000;
+export function cursoPorQrEnviado<T extends Pick<CursoRow, 'id' | 'precio'>>(
+  candidatos: T[],
+  monto: number | null,
+  enviados: { curso_id: string; cuando: number }[],
+  comprados: Set<string>,
+): T | null {
+  if (monto == null) return null;
+  const posibles = new Map(candidatos.filter((c) => Math.abs(Number(c.precio) - monto) < 0.01 && !comprados.has(c.id)).map((c) => [c.id, c] as const));
+  const suyos = enviados.filter((e) => posibles.has(e.curso_id)).sort((a, b) => b.cuando - a.cuando);
+  if (!suyos.length) return null;
+  if (suyos.some((e) => e.curso_id !== suyos[0].curso_id && suyos[0].cuando - e.cuando < MISMO_MOMENTO_MS)) return null;
+  return posibles.get(suyos[0].curso_id) ?? null;
+}

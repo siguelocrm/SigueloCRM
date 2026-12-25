@@ -7,7 +7,7 @@ import { etapasDelEmbudo, negocioDeLinea, telefonoAvisosDe } from '../negocios.j
 import { aplicarNombre, normalizarTexto, recortarTexto } from '../textos.js';
 import { llamar } from '../ia/config.js';
 import type { MensajeChat, ParteChat } from '../ia/openai.js';
-import { PROMPT_COMPROBANTE, controlar, elegirCurso, formatoMonto, transaccionNormal, validarLectura } from './comprobante.js';
+import { PROMPT_COMPROBANTE, controlar, cursoPorQrEnviado, elegirCurso, formatoMonto, transaccionNormal, validarLectura } from './comprobante.js';
 import { configClub, gruposClub, lleno, rpcVendedor, subirFoto, tarifasClub, textoHorario, vendedorYo, type ConfigClub } from '../club/club.js';
 import { celularDeChat, comprobantesPorCelular, verificarRecibo, type ReciboClub } from '../club/consultas.js';
 import { generarPdf, mensajeWhatsapp } from '../club/comprobantePdf.js';
@@ -398,6 +398,27 @@ async function fallo(x: Vuelta, pago: PagoRow, motivo: string, rendirse = false)
   await registrar(x.c.ia.empresa_id, pago.contacto_id, 'ia_error', `Pagos: no se pudo leer un comprobante (${motivo}); se reintenta en 2 min.`);
 }
 
+// Cuando el precio y la glosa no dicen de qué curso es: el del QR que se le mandó en este chat.
+async function cursoDelQr(pago: PagoRow, contactoId: string | null, candidatos: CursoRow[], monto: number | null): Promise<CursoRow | null> {
+  if (!pago.conversacion_id || !contactoId || monto == null) return null;
+  const [qr, pagados] = await Promise.all([
+    db
+      .from('siguelo_ia_salida')
+      .select('referencia, creado_en')
+      .eq('conversacion_id', pago.conversacion_id)
+      .eq('origen', 'qr')
+      .eq('estado', 'enviado')
+      .lte('creado_en', pago.creado_en)
+      .order('creado_en', { ascending: false })
+      .limit(50),
+    db.from('siguelo_pagos').select('curso_id').eq('contacto_id', contactoId).in('estado', ['datos', 'inscrito']).neq('id', pago.id),
+  ]);
+  if (qr.error || pagados.error) return null;
+  const enviados = (qr.data || []).filter((q) => q.referencia).map((q) => ({ curso_id: q.referencia as string, cuando: ms(q.creado_en) }));
+  const comprados = new Set((pagados.data || []).map((p) => p.curso_id).filter((x): x is string => !!x));
+  return cursoPorQrEnviado(candidatos, monto, enviados, comprados);
+}
+
 // Lee el comprobante con la IA y decide. Devuelve false si la IA falló.
 async function leerComprobante(x: Vuelta, pago: PagoRow): Promise<boolean> {
   const { c } = x;
@@ -432,8 +453,8 @@ async function leerComprobante(x: Vuelta, pago: PagoRow): Promise<boolean> {
     await actualizar(pago, { estado: 'no_es', lectura: l, motivo: 'No es un comprobante de pago' });
     return true;
   }
-  const curso = elegirCurso(candidatos, l);
   const contactoId = pago.contacto_id ?? (await asegurarContacto(c.ia.empresa_id, pago.telefono));
+  const curso = elegirCurso(candidatos, l) ?? (await cursoDelQr(pago, contactoId, candidatos, l.monto));
   const pagadoEn = fechaPago(l.fecha, c.zona);
   const transaccion = transaccionNormal(l.transaccion);
 
