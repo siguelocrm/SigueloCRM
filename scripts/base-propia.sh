@@ -71,15 +71,29 @@ instalar_docker() {
 }
 
 instalar_supabase() {
+  # La primera instalación mostró sus claves en el registro (que es público): se rehace con
+  # claves nuevas. Solo en el ensayo y nunca si el CRM ya usa esta base.
+  if [ -f "$SB_DIR/.env" ] && [ ! -f "$SB_DIR/.claves-ocultas" ]; then
+    [ ! -f "$APP/supabase-propio.env" ] || error "El CRM ya usa la base propia: no la reinstalo."
+    [ "$ACCION" = probar ] || error "Las claves de la base propia se vieron en un registro. Corre primero «probar»: la reinstala con claves nuevas."
+    paso "Reinstalar Supabase con claves nuevas (la copia anterior se descarta)"
+    pkill -f "$TRABAJO/copiar.py" || true
+    compose down -v >/dev/null 2>&1 || error "No se pudo apagar la instalación anterior."
+    rm -rf "${SB_DIR:?}"
+  fi
   if [ ! -f "$SB_DIR/.env" ]; then
     paso "Supabase (la primera vez baja unos 3 GB)"
     local tmp; tmp="$(mktemp -d)"
     curl -fsSL https://raw.githubusercontent.com/supabase/supabase/master/docker/setup.sh -o "$tmp/setup.sh"
     mkdir -p "$(dirname "$SB_DIR")"
-    (cd "$(dirname "$SB_DIR")" && sh "$tmp/setup.sh" -y --skip-deps --project-dir "$(basename "$SB_DIR")")
+    # El instalador escribe las claves en pantalla: su salida NO va al registro (es público).
+    (cd "$(dirname "$SB_DIR")" && sh "$tmp/setup.sh" -y --skip-deps --project-dir "$(basename "$SB_DIR")") > "$tmp/salida.log" 2>&1 \
+      || { grep '^===>' "$tmp/salida.log" | tail -5 || true; rm -rf "$tmp"; error "Falló el instalador de Supabase."; }
     rm -rf "$tmp"
     [ -f "$SB_DIR/.env" ] || error "No se pudo instalar Supabase."
-    chmod 600 "$SB_DIR/.env"
+    chmod 600 "$SB_DIR"/.env*
+    touch "$SB_DIR/.claves-ocultas"
+    echo "✓ Supabase instalado (las claves quedan solo en el servidor)."
   fi
   # Siempre igual (se puede correr varias veces).
   poner_env SUPABASE_PUBLIC_URL "$URL_PUBLICA"
@@ -157,7 +171,7 @@ restaurar() {
   { cat "$TRABAJO/roles.sql"; echo 'SET ROLE postgres;'; cat "$TRABAJO/schema.sql"; echo 'RESET ROLE;'
     echo 'SET session_replication_role = replica;'; cat "$TRABAJO/data.sql"; } \
     | sql_nuevo --single-transaction > "$TRABAJO/restaurar.log" 2>&1 \
-    || { tail -20 "$TRABAJO/restaurar.log"; error "No se pudo cargar la base."; }
+    || { grep -oE 'ERROR:[^"]*' "$TRABAJO/restaurar.log" | head -5 || true; error "No se pudo cargar la base."; }
 
   # Lo que el volcado no trae: permisos de los archivos y qué tablas avisan cambios en vivo.
   sql_viejo -tA > "$TRABAJO/extra.sql" <<'SQL'
