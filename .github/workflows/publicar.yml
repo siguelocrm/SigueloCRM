@@ -13,6 +13,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # También lo llama "Base de datos propia" después de mudar o volver.
+  workflow_call:
 
 concurrency:
   group: publicar
@@ -79,6 +81,32 @@ jobs:
           fi
           echo "✓ Los 6 secretos tienen buena pinta."
 
+      - name: Ver qué base de datos usa el CRM
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        run: |
+          # Si ya se mudó a la base propia (Actions → "Base de datos propia"), la página usa esa.
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > ~/.ssh/despliegue
+          chmod 600 ~/.ssh/despliegue
+          host="$(printf '%s' "$DEPLOY_HOST" | tr -d '[:space:]')"
+          usuario="$(printf '%s' "$DEPLOY_USER" | tr -d '[:space:]')"
+          datos="$(ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+            "$usuario@$host" 'cat ~/app/supabase-publico.env 2>/dev/null || true')" \
+            || { echo "::error::No pude entrar al servidor para ver qué base usa el CRM."; exit 1; }
+          url="$(printf '%s\n' "$datos" | sed -n 's/^SUPABASE_URL=//p' | head -1)"
+          anon="$(printf '%s\n' "$datos" | sed -n 's/^SUPABASE_ANON_KEY=//p' | head -1)"
+          if [ -n "$url" ] && [ -n "$anon" ]; then
+            echo "::add-mask::$anon"
+            { echo "BASE_PROPIA_URL=$url"; echo "BASE_PROPIA_ANON=$anon"; } >> "$GITHUB_ENV"
+            echo "✓ El CRM usa la base de datos propia ($url)."
+          else
+            echo "El CRM usa supabase.com."
+          fi
+
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
@@ -94,10 +122,13 @@ jobs:
 
       - name: Compilar
         env:
-          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPA_URL: ${{ secrets.SUPABASE_URL }}
+          SUPA_ANON: ${{ secrets.SUPABASE_ANON_KEY }}
           VITE_BACKEND_URL: ''
-        run: npm run build
+        run: |
+          export VITE_SUPABASE_URL="${BASE_PROPIA_URL:-$SUPA_URL}"
+          export VITE_SUPABASE_ANON_KEY="${BASE_PROPIA_ANON:-$SUPA_ANON}"
+          npm run build
 
       - name: Armar el paquete
         env:

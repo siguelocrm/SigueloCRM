@@ -1,0 +1,119 @@
+# Base de datos propia: Supabase en tu servidor, para no pagar supabase.com.
+# Se corre a mano: Actions → "Base de datos propia" → Run workflow.
+#
+#   probar  instala Supabase en el servidor y copia todo SIN tocar el CRM (ensayo).
+#   mudar   pausa el CRM unos minutos, copia todo lo último y lo cambia a la base propia.
+#   estado  cómo va (qué base usa el CRM, la copia de archivos, los respaldos).
+#   sql     corre database/siguelo.sql en la base propia (lo que antes pegabas en supabase.com).
+#   volver  el CRM vuelve a supabase.com.
+#
+# Necesita, además de los secretos de "Publicar CRM":
+#   SUPABASE_DB_URL  supabase.com → tu proyecto → Connect → Session pooler (con tu contraseña
+#                    de la base en lugar de [YOUR-PASSWORD]). Solo letras y números en la contraseña.
+#   Y en Cloudflare el registro A «api» → la IP del servidor (nube gris).
+# Nunca se muestra ningún secreto en el registro.
+name: Base de datos propia
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: 'probar (ensayo, no cambia nada) · mudar · estado · sql · volver'
+        type: choice
+        options: [probar, mudar, estado, sql, volver]
+        default: probar
+      dominio_base:
+        description: 'Dirección de la base propia'
+        default: api.clubinfinitychess.com
+      dominio_crm:
+        description: 'Dirección del CRM'
+        default: crm.clubinfinitychess.com
+
+concurrency:
+  group: base-propia
+  cancel-in-progress: false
+
+jobs:
+  servidor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: En el servidor
+        env:
+          ACCION: ${{ inputs.accion }}
+          DOMINIO_BASE: ${{ inputs.dominio_base }}
+          DOMINIO_CRM: ${{ inputs.dominio_crm }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          SSHPASS: ${{ secrets.VPS_ROOT_PASSWORD }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          limpio() { printf '%s' "$1" | tr -d '[:space:]'; }
+          host="$(limpio "$DEPLOY_HOST")"
+          usuario="$(limpio "$DEPLOY_USER")"
+          for d in "$DOMINIO_BASE" "$DOMINIO_CRM"; do
+            [[ "$d" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "::error::El dominio '$d' no parece válido."; exit 1; }
+          done
+
+          # Los secretos de supabase.com (para copiar la base y los archivos).
+          case "$ACCION" in probar|mudar|volver)
+            db="$(limpio "$SUPABASE_DB_URL")"
+            [ -n "$db" ] || { echo "::error::Falta el secreto SUPABASE_DB_URL (supabase.com → tu proyecto → Connect → Session pooler)."; exit 1; }
+            if [[ "$db" == *YOUR-PASSWORD* || "$db" == *"["* || "$db" == *"]"* ]]; then
+              echo "::error::SUPABASE_DB_URL todavía dice [YOUR-PASSWORD]: cámbialo por la contraseña de la base (sin corchetes)."; exit 1
+            fi
+            [[ "$db" =~ ^postgres(ql)?://[^:/@]+:[^@/]+@[^:/@]+:[0-9]+/[A-Za-z0-9_]+(\?.*)?$ ]] \
+              || { echo "::error::SUPABASE_DB_URL no tiene la forma postgresql://postgres.xxxx:CONTRASEÑA@aws-...pooler.supabase.com:5432/postgres (si la contraseña tiene símbolos como @ # / :, cámbiala por una con solo letras y números)."; exit 1; }
+            [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_KEY" ] || { echo "::error::Faltan SUPABASE_URL o SUPABASE_SERVICE_KEY."; exit 1; }
+            ;;
+          esac
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > ~/.ssh/despliegue
+          chmod 600 ~/.ssh/despliegue
+          publica="$(ssh-keygen -y -f ~/.ssh/despliegue)"
+          opciones=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=30)
+          if ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes "${opciones[@]}" "root@$host" true 2>/dev/null; then
+            entrar=(ssh -i ~/.ssh/despliegue -o BatchMode=yes -o IdentitiesOnly=yes "${opciones[@]}" "root@$host")
+          else
+            [ -n "$SSHPASS" ] || { echo "::error::No pude entrar como root con la llave y falta VPS_ROOT_PASSWORD."; exit 1; }
+            sudo apt-get install -yq sshpass >/dev/null
+            entrar=(sshpass -e ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no "${opciones[@]}" "root@$host")
+          fi
+
+          # Antes de copiar: el servidor al día (el comando publicar y Caddy saben de la base propia).
+          if [ "$ACCION" = probar ] || [ "$ACCION" = mudar ]; then
+            echo "== Poner al día el servidor"
+            "${entrar[@]}" "bash -s -- '$usuario' '$publica' '$DOMINIO_CRM'" < scripts/preparar-servidor.sh | tail -3
+          fi
+
+          case "$ACCION" in probar|mudar|volver)
+            b64() { printf '%s' "$1" | base64 -w0; }
+            {
+              printf 'VIEJO_DB_URL=%s\n' "$(b64 "$db")"
+              printf 'VIEJO_URL=%s\n' "$(b64 "$(limpio "$SUPABASE_URL")")"
+              printf 'VIEJO_SERVICE_KEY=%s\n' "$(b64 "$(limpio "$SUPABASE_SERVICE_KEY")")"
+            } | "${entrar[@]}" 'umask 077; cat > /root/.mudanza.env'
+            ;;
+          esac
+          [ "$ACCION" = sql ] && "${entrar[@]}" 'umask 077; cat > /root/siguelo.sql' < database/siguelo.sql
+          "${entrar[@]}" 'umask 077; cat > /root/base-propia.sh' < scripts/base-propia.sh
+
+          set +e
+          "${entrar[@]}" "bash /root/base-propia.sh '$ACCION' '$DOMINIO_BASE' '$DOMINIO_CRM' '$usuario' < /dev/null"
+          codigo=$?
+          "${entrar[@]}" 'rm -f /root/.mudanza.env' || true
+          exit "$codigo"
+
+  # Después de mudar o volver, la página del CRM se vuelve a armar con la base que corresponde.
+  publicar:
+    needs: servidor
+    if: inputs.accion == 'mudar' || inputs.accion == 'volver'
+    uses: ./.github/workflows/publicar.yml
+    secrets: inherit
