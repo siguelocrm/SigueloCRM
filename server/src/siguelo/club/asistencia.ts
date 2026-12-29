@@ -8,7 +8,7 @@ import { contactoDe, lineaDeSucursal, pasarAGanada, telefonoDeCelular } from './
 
 // Dos avisos que salen de la asistencia y las mensualidades de tu sistema del club (pedido del
 // Director, 2026-12-29). Los dos salen del número de WhatsApp de la sucursal y se encienden por
-// separado en siguelo_club_avisos (sección 61 del SQL); vienen APAGADOS hasta que apruebes los textos.
+// separado en siguelo_club_avisos (sección 61 del SQL, que los enciende; textos aprobados por el Director).
 //
 // 1. Faltas seguidas (avisar_faltas): cuando un estudiante falta 3 clases seguidas (en las listas
 //    que llamaron el personal o el profesor), a su papá o mamá le llega un mensaje amable. La
