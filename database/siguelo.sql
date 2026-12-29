@@ -2550,3 +2550,16 @@ alter table siguelo_masivos drop constraint if exists siguelo_masivos_maximo_dia
 alter table siguelo_masivos add constraint siguelo_masivos_maximo_diario_check check (maximo_diario between 1 and 2000);
 
 notify pgrst, 'reload schema';
+
+-- ---------- 61. Sistema del club: 3 faltas seguidas y fin de mensualidad al profesor ----------
+-- Dos avisos por WhatsApp desde el número de cada sucursal (pedido del Director, 2026-12-29):
+--  · avisar_faltas: al papá o mamá cuando su hijo falta 3 clases seguidas (en las listas que se
+--    llaman en el sistema del club; la licencia no es falta). Una vez por racha.
+--  · avisar_profesores: al profesor cuando a uno de sus estudiantes le quedan 3 días o 3 clases de
+--    su mensualidad, para que revise su avance. Una vez por estudiante y mensualidad.
+-- El Director aprobó los textos (2026-12-29): correr esta sección los enciende. Para apagarlos:
+--   update siguelo_club_avisos set avisar_faltas = false, avisar_profesores = false;
+alter table siguelo_club_avisos add column if not exists avisar_faltas boolean not null default true;
+alter table siguelo_club_avisos add column if not exists avisar_profesores boolean not null default true;
+
+notify pgrst, 'reload schema';

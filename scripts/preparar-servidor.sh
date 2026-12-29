@@ -62,6 +62,11 @@ anterior="$(readlink -f "$APP/current" 2>/dev/null || true)"
 mkdir -p "$nueva"
 tar -xzf - -C "$nueva"
 printf '\nPORT=3001\nAUTH_DIR=%s\n' "$APP/whatsapp-sesiones" >> "$nueva/.env"
+# Con la base propia (Actions → "Base de datos propia"), el CRM usa esa en vez de supabase.com.
+if [ -f "$APP/supabase-propio.env" ]; then
+  { grep -v -E '^SUPABASE_(URL|SERVICE_KEY)=' "$nueva/.env" || true; cat "$APP/supabase-propio.env"; } > "$nueva/.env.tmp"
+  mv "$nueva/.env.tmp" "$nueva/.env"
+fi
 chmod 600 "$nueva/.env"
 
 arrancar() {
@@ -99,11 +104,14 @@ echo "== Que el CRM arranque solo si se reinicia el servidor"
 env PATH="$PATH:/usr/bin" pm2 startup systemd -u "$USUARIO" --hp "/home/$USUARIO" >/dev/null
 
 echo "== Caddy: dirección del CRM"
+# En /etc/caddy/sitios quedan las otras direcciones (por ejemplo la de la base propia).
+mkdir -p /etc/caddy/sitios
 if [ -n "$DOMINIO" ]; then
   printf '%s {\n\treverse_proxy 127.0.0.1:3001\n}\n' "$DOMINIO" > /etc/caddy/Caddyfile
 else
   printf ':80 {\n\treverse_proxy 127.0.0.1:3001\n}\n' > /etc/caddy/Caddyfile
 fi
+printf '\nimport /etc/caddy/sitios/*.caddy\n' >> /etc/caddy/Caddyfile
 systemctl enable caddy >/dev/null 2>&1 || true
 systemctl reload caddy || systemctl restart caddy
 
