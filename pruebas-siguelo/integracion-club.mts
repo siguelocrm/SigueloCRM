@@ -697,7 +697,9 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   club.profes = [{ profesor_id: 'p-1', profesor: 'Carlos Mamani', celular: '70000050', branch_id: 'suc-quilla', sucursal: 'Quillacollo',
     estudiantes: [est('per-1', 'Ana Pérez', '2027-01-08', 2), est('per-2', 'Beto Gil', '2027-01-11', 3)] }];
 
-  // Vienen apagados (sección 61 del SQL): no consulta ni manda.
+  // La sección 61 del SQL los enciende; apagados no consultan ni mandan.
+  assert.equal((await uno(`select avisar_faltas and avisar_profesores as si from siguelo_club_avisos where empresa_id = $1`, [empresa])).si, true, 'la sección 61 los enciende');
+  await pg.query(`update siguelo_club_avisos set avisar_faltas = false, avisar_profesores = false where empresa_id = $1`, [empresa]);
   const antes = club.consultas.length;
   avanzar(24 * 60 * MIN);
   hasta('09:00');
@@ -753,7 +755,7 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Aviso%' order by texto`)).rows.map((r: any) => r.texto);
   assert.ok(notas.some((t: string) => t.startsWith('Aviso de 3 faltas seguidas de Leo en Ajedrez')), JSON.stringify(notas));
   assert.ok(notas.some((t: string) => t.startsWith('Aviso al profesor: 2 estudiantes están por terminar su mensualidad (Ana, Beto)')), JSON.stringify(notas));
-  paso('3 faltas seguidas: al papá o mamá, de 8:00 a 20:00, una vez por racha; fin de mensualidad: al profesor, un mensaje con sus estudiantes, una vez por mensualidad; vienen apagados (sección 61)');
+  paso('3 faltas seguidas: al papá o mamá, de 8:00 a 20:00, una vez por racha; fin de mensualidad: al profesor, un mensaje con sus estudiantes, una vez por mensualidad; la sección 61 los enciende y se pueden apagar');
 }
 
 console.log(`\n${ok} pasos OK · inicios de sesión del vendedor: ${club.logins} · mensajes "enviados":`);
