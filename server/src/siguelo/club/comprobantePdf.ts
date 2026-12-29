@@ -7,7 +7,7 @@ import { LOGO_CLUB } from './logoClub.js';
 
 type MetodoPago = 'efectivo' | 'qr';
 type SucursalLocal = { nombre: string; ubicacion?: string | null; whatsapp?: string | null; telefonos: string[]; grupo_whatsapp?: string | null };
-const PORTAL_PADRES = 'https://infinity-chess-gestion.pages.dev/padres';
+const PORTAL_PADRES = 'https://clubinfinitychess.com/padres';
 
 function matrizQr(texto: string): boolean[][] {
   const qr = QRCode.create(texto, { errorCorrectionLevel: 'M' });
