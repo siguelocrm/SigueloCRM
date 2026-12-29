@@ -28,7 +28,7 @@ const TARIFAS = [
   { id: 't1', nombre: 'Lunes, miércoles y viernes', dias: [1, 3, 5], clases: 12, precios: [180, 299, 380], desde: null, hasta: null, promocion: false },
   { id: 't2', nombre: 'Solo sábados', dias: [6], clases: 4, precios: [100, 150, 200], desde: null, hasta: null, promocion: false },
 ];
-const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], nuevos: [] as any[], saldos: [] as any[] };
+const club = { reservas: [] as any[], fotos: [] as string[], estados: new Map<string, string>(), logins: 0, permisoCrm: true, comprobantes: [] as any[], consultas: [] as any[], nuevos: [] as any[], saldos: [] as any[], faltas: [] as any[], profes: [] as any[] };
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
 const resp = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
@@ -74,6 +74,8 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
           ? { tutor: 'Rosa Quispe', hijos: [{ nombre: 'Leo Quispe', numero: 'Q1-0009', estado: 'activo', sucursal: 'Quillacollo', cursos: [{ curso: 'Ajedrez', sucursal: 'Quillacollo', dias: [1, 3, 5], hora_inicio: '16:00', hora_fin: '17:00', estado: 'saldo', fin: '2027-01-13', saldo: 50 }] }] }
           : { tutor: null, hijos: [] });
       if (ruta === '/rest/v1/rpc/crm_saldos_del_dia') return resp({ fecha: cuerpo.p_fecha, familias: club.saldos });
+      if (ruta === '/rest/v1/rpc/crm_faltas_seguidas') return resp({ fecha: cuerpo.p_fecha, avisos: club.faltas });
+      if (ruta === '/rest/v1/rpc/crm_avisos_profesores') return resp({ fecha: cuerpo.p_fecha, profesores: club.profes });
       if (ruta === '/rest/v1/rpc/crm_comprobantes_nuevos') return resp({ comprobantes: club.nuevos.filter((c) => c.registrado_en >= cuerpo.p_desde) });
       if (ruta === '/rest/v1/rpc/crm_verificar_recibo')
         return resp(cuerpo.p_numero === 'Q1-R000777'
@@ -662,6 +664,96 @@ paso('si ya dijo todo antes de pagar, la reserva sale de una; si la rechazas en 
   await vaciar();
   assert.equal(a('59170000036').length, 1, 'y una sola vez');
   paso('recordatorio de saldo: cada día de clase, hora y media antes de la primera clase (como tarde 10:00, no antes de 7:00), con lo que debe cada niño; una vez al día, hasta que pague; si paga antes de su hora no le llega; se apaga con recordar_saldo; sin tope de cantidad (60 familias a la vez); si el número estaba desconectado, sale al reconectarse');
+}
+
+// ---------- 11. 3 faltas seguidas (al papá o mamá) y fin de mensualidad (al profesor) ----------
+{
+  const { avisosAsistenciaClub, mensajeFaltas, mensajeProfesor, olvidarAsistencia, fechaCorta } = await import(R + 'club/asistencia.ts');
+  const zona = 'America/La_Paz';
+  const horaLP = () => new Intl.DateTimeFormat('en-GB', { timeZone: zona, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(reloj.ahora));
+  const hasta = (hhmm: string) => { reloj.ahora -= reloj.ahora % MIN; while (horaLP() !== hhmm) avanzar(MIN); };
+  const vaciar = async () => {
+    for (let i = 0; i < 50; i++) {
+      const { rows } = await pg.query(`select count(*)::int n from siguelo_ia_salida where estado = 'pendiente'`);
+      if (!rows[0].n) break;
+      await procesarSalida(await config());
+      avanzar(3000);
+    }
+  };
+  const vuelta = async () => {
+    olvidarAsistencia();
+    await avisosAsistenciaClub(empresa, zona);
+    await vaciar();
+  };
+  assert.equal(fechaCorta('2027-01-08'), 'viernes 8/1');
+  const falta = (enrollment: string, desde: string, fechas: string[], celular = '70000040') => ({
+    enrollment_id: enrollment, racha_desde: desde, faltas: fechas.length, fechas, estudiante: 'Leo Quispe Rojas', numero: 'Q1-0040', curso: 'Ajedrez',
+    dias: [1, 3, 5], hora_inicio: '16:00', branch_id: 'suc-quilla', sucursal: 'Quillacollo', celular, tutor: 'Rosa Quispe',
+  });
+  club.faltas = [falta('e-40', '2027-01-04', ['2027-01-04', '2027-01-06', '2027-01-08'])];
+  const est = (period: string, nombre: string, fin: string, quedan: number) => ({
+    period_id: period, enrollment_id: `e-${period}`, estudiante: nombre, curso: 'Ajedrez', dias: [5, 1, 3], hora_inicio: '16:00', hora_fin: '17:00', fin, clases_que_quedan: quedan,
+  });
+  club.profes = [{ profesor_id: 'p-1', profesor: 'Carlos Mamani', celular: '70000050', branch_id: 'suc-quilla', sucursal: 'Quillacollo',
+    estudiantes: [est('per-1', 'Ana Pérez', '2027-01-08', 2), est('per-2', 'Beto Gil', '2027-01-11', 3)] }];
+
+  // Vienen apagados (sección 61 del SQL): no consulta ni manda.
+  const antes = club.consultas.length;
+  avanzar(24 * 60 * MIN);
+  hasta('09:00');
+  await vuelta();
+  assert.equal(a('59170000040').length + a('59170000050').length, 0, 'apagados no mandan');
+  assert.equal(club.consultas.length, antes, 'ni consultan al club');
+
+  await pg.query(`update siguelo_club_avisos set avisar_faltas = true, avisar_profesores = true where empresa_id = $1`, [empresa]);
+  hasta('07:59');
+  await vuelta();
+  assert.equal(a('59170000040').length, 0, 'antes de las 8:00 no sale');
+  hasta('08:00');
+  await vuelta();
+  const aRosa = a('59170000040');
+  assert.equal(aRosa.length, 1, 'a las 8:00 le llega al papá o mamá');
+  assert.equal(aRosa[0].texto, mensajeFaltas(club.faltas[0]));
+  assert.match(aRosa[0].texto, /^¡Hola Rosa! 👋 Le saludamos de Club Infinity Chess \(Quillacollo\)\./);
+  assert.match(aRosa[0].texto, /Leo faltó a sus últimas \*3 clases\* de Ajedrez \(lunes 4\/1, miércoles 6\/1 y viernes 8\/1\)/);
+  assert.equal(aRosa[0].linea, L1, 'sale del número de su sucursal');
+  const aProfe = a('59170000050');
+  assert.equal(aProfe.length, 1, 'al profesor le llega un solo mensaje con sus estudiantes');
+  assert.match(aProfe[0].texto, /^¡Hola profe Carlos! 👋/);
+  assert.match(aProfe[0].texto, /Estos estudiantes están por terminar su mensualidad:\n• Ana Pérez — Ajedrez \(Lu\/Mi\/Vi 16:00\): termina el viernes 8\/1, le quedan 2 clases\n• Beto Gil — Ajedrez \(Lu\/Mi\/Vi 16:00\): termina el lunes 11\/1, le quedan 3 clases/);
+  assert.match(aProfe[0].texto, /revise el avance de cada uno/);
+
+  // Otra vuelta (y al día siguiente): la misma racha y las mismas mensualidades no se repiten.
+  avanzar(20 * MIN);
+  await vuelta();
+  avanzar(24 * 60 * MIN);
+  hasta('09:00');
+  club.faltas = [falta('e-40', '2027-01-04', ['2027-01-04', '2027-01-06', '2027-01-08', '2027-01-11'])];
+  club.profes[0].estudiantes.push(est('per-3', 'Ciro Paz', '2027-01-13', 3));
+  await vuelta();
+  assert.equal(a('59170000040').length, 1, 'una sola vez por racha (aunque falte una 4.ª)');
+  const aProfe2 = a('59170000050');
+  assert.equal(aProfe2.length, 2, 'al profesor solo le llega lo nuevo');
+  assert.match(aProfe2[1].texto, /Este estudiante está por terminar su mensualidad:\n• Ciro Paz — Ajedrez/);
+  assert.doesNotMatch(aProfe2[1].texto, /Ana Pérez|Beto Gil/);
+  assert.equal(mensajeProfesor({ ...club.profes[0], estudiantes: [est('x', 'Uno Solo', '2027-01-13', 1)] }).includes('le queda 1 clase'), true);
+  // Volvió a clases y luego faltó 3 otra vez: nueva racha, nuevo aviso.
+  club.faltas = [falta('e-40', '2027-01-20', ['2027-01-20', '2027-01-22', '2027-01-25'])];
+  avanzar(20 * MIN);
+  await vuelta();
+  assert.equal(a('59170000040').length, 2, 'una racha nueva se avisa otra vez');
+  // Después de las 20:00 no sale (queda para el día siguiente).
+  club.faltas = [falta('e-41', '2027-01-20', ['2027-01-20', '2027-01-22', '2027-01-25'], '70000041')];
+  hasta('20:00');
+  await vuelta();
+  assert.equal(a('59170000041').length, 0, 'de noche no sale');
+  hasta('08:00');
+  await vuelta();
+  assert.equal(a('59170000041').length, 1, 'sale a la mañana siguiente');
+  const notas = (await pg.query(`select texto from siguelo_registro where texto like 'Aviso%' order by texto`)).rows.map((r: any) => r.texto);
+  assert.ok(notas.some((t: string) => t.startsWith('Aviso de 3 faltas seguidas de Leo en Ajedrez')), JSON.stringify(notas));
+  assert.ok(notas.some((t: string) => t.startsWith('Aviso al profesor: 2 estudiantes están por terminar su mensualidad (Ana, Beto)')), JSON.stringify(notas));
+  paso('3 faltas seguidas: al papá o mamá, de 8:00 a 20:00, una vez por racha; fin de mensualidad: al profesor, un mensaje con sus estudiantes, una vez por mensualidad; vienen apagados (sección 61)');
 }
 
 console.log(`\n${ok} pasos OK · inicios de sesión del vendedor: ${club.logins} · mensajes "enviados":`);
