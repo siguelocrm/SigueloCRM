@@ -9,6 +9,7 @@ import { chatsSinRespuesta, type ChatSinRespuesta } from './ia/alDia.js';
 import { revisarPagos } from './pagos/inscripcion.js';
 import { avisarInscripcionesClub } from './club/avisos.js';
 import { recordarSaldosClub } from './club/saldos.js';
+import { avisosAsistenciaClub } from './club/asistencia.js';
 import { revisarRedes } from './redes/redes.js';
 import type { AjustesRow } from './tipos.js';
 import { candadoConVigia, candadosPorClave, conCandadoEsperando } from './candados.js';
@@ -126,6 +127,8 @@ async function vueltaDePagos(): Promise<void> {
   for (const c of await empresasConIA()) await avisarInscripcionesClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club:', (err as Error).message));
   // Recordatorio de saldo pendiente, antes de la clase de cada día hasta que paguen.
   for (const c of await empresasConIA()) await recordarSaldosClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club (saldos):', (err as Error).message));
+  // 3 faltas seguidas (al papá o mamá) y fin de mensualidad (al profesor), si están encendidos.
+  for (const c of await empresasConIA()) await avisosAsistenciaClub(c.ia.empresa_id, c.zona).catch((err) => console.error('Club (asistencia):', (err as Error).message));
   const todas = Date.now() - pagosTodos >= PAGOS_TODOS_MS;
   let conAlgo: Set<string> | null = null;
   if (!todas) {
