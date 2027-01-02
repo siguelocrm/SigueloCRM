@@ -129,7 +129,12 @@ function avisarAnuncios(cuentaId: string, mensaje: string): void {
 }
 
 const POR_PAGINA = 25;
-const PAGINAS_ANUNCIOS = 4; // hasta 100 anuncios por página de Facebook
+const PAGINAS_ANUNCIOS = 8; // hasta 200 anuncios por página de Facebook
+
+// Qué entregó Facebook en la última lectura de cada página. Si dice que hay comentarios y no los entrega,
+// falta un permiso de la app (Meta no avisa con un error): así se ve desde el CRM.
+const lecturas = new Map<string, string>();
+export const ultimaLectura = (cuentaId: string): string => lecturas.get(cuentaId) ?? '';
 
 // Las publicaciones de los anuncios, con sus comentarios. Los anuncios hechos en el Administrador de anuncios
 // solo vienen con "include_inline_create" (Meta no los manda si no se pide), y uno de hace meses puede seguir
@@ -159,7 +164,7 @@ async function publicacionesDeAnuncios(cuentaId: string, campos: string, token: 
 export async function comentarios(red: RedSocial, cuentaId: string, token: string, secreto?: string): Promise<ComentarioMeta[]> {
   const lista: ComentarioMeta[] = [];
   if (red === 'facebook') {
-    const campos = 'id,message,created_time,comments.filter(stream).order(reverse_chronological).limit(25){id,message,created_time,from{id,name},parent{id}}';
+    const campos = 'id,message,created_time,comments.filter(stream).order(reverse_chronological).limit(25).summary(total_count){id,message,created_time,from{id,name},parent{id}}';
     const d = await graph('GET', `/${cuentaId}/feed`, { fields: campos, limit: POR_PAGINA }, token, secreto);
     // Los anuncios suelen ser publicaciones que no salen en la página: sus comentarios están en "ads_posts".
     // Pide los permisos de anuncios (si la cuenta se conectó antes, hay que volver a conectarla); sin ellos, solo la página.
@@ -169,8 +174,10 @@ export async function comentarios(red: RedSocial, cuentaId: string, token: strin
     });
     if (deAnuncios) sinAnuncios.delete(cuentaId);
     const vistos = new Set<string>();
+    let declarados = 0;
     const posts = [...(d.data || []), ...(deAnuncios || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
     for (const post of posts) {
+      declarados += Number(post.comments?.summary?.total_count || 0);
       for (const c of post.comments?.data || []) {
         lista.push({
           externo_id: c.id,
@@ -184,6 +191,11 @@ export async function comentarios(red: RedSocial, cuentaId: string, token: strin
         });
       }
     }
+    const fechas = posts.map((p: { created_time?: string }) => String(p.created_time || '').slice(0, 10)).filter(Boolean).sort();
+    lecturas.set(
+      cuentaId,
+      `${(d.data || []).length} publicaciones y ${deAnuncios ? deAnuncios.length : 'ningún (sin permiso)'} anuncios (del ${fechas[0] || '-'} al ${fechas.at(-1) || '-'}); Facebook dice que hay ${declarados} comentarios y entregó ${lista.length}, ${lista.filter((k) => !k.autor_id).length} sin nombre; el más nuevo es del ${lista.map((k) => k.publicado_en).sort().at(-1)?.slice(0, 16) || '-'}`,
+    );
   } else {
     const d = await graph(
       'GET',

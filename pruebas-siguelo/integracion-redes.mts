@@ -270,6 +270,10 @@ paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conec
   assert.equal(await fila('v4'), undefined, 'lo de hace más de 3 días no se responde solo');
   paso('lee los anuncios viejos y responde con la ficha y el WhatsApp de la sucursal del anuncio; no repite lo que ya respondió una persona');
 
+  const { ultimaLectura } = await import(R + 'redes/meta.ts');
+  assert.match(ultimaLectura('pg1'), /1 publicaciones y 2 anuncios .*entregó \d+, 0 sin nombre/, 'cuenta lo que entregó Facebook');
+  paso('guarda qué entregó Facebook en la última lectura (para ver si falta un permiso)');
+
   const { negocioDePublicacion } = await import(R + 'redes/redes.ts');
   const reales = [
     { id: 'q', nombre: 'Club Infinity Chess Quillacollo', sucursal: 'Quillacollo', direccion: 'plaza principal de quillacollo acera este primer piso', zonas: 'quillacollo, Colcapirhua, vinto, marquina, etc.' },

@@ -6,6 +6,7 @@ import { REGLA_ESTILO, describirEstilo } from './contexto.js';
 import type { Adaptar, AjustesNumero, AjustesRow, EtapaConfigRow, IaRow, MensajeAsistenteRow, NegocioRow, PalabrasEtapa, Secuencia } from '../tipos.js';
 import { recortarTexto, textoSecretarias } from '../textos.js';
 import { CONSULTAS, EXPLICACION_RESULTADOS, consultarDatos } from './datos.js';
+import { ultimaLectura } from '../redes/meta.js';
 import { FRASES_COMUNES, frasesDe, frasesParaDetectar, limpiarFrases, olvidarFrases, revisarChatsAnteriores, type Frase } from '../anuncios.js';
 
 // El asistente: le escribes en la pantalla IA, te explica cómo funciona todo y
@@ -179,14 +180,14 @@ export async function leerEstado(c: Config): Promise<Estado> {
   const frasesPropias = await frasesDe(empresaId).catch(() => [] as Frase[]);
   // Redes sociales: las cuentas conectadas y lo que hizo la IA con sus comentarios (7 días).
   const [cuentasR, comentariosR] = await Promise.all([
-    db.from('siguelo_redes_cuentas').select('id, red, nombre, negocio_id, activo, responder, negativos, error, revisado_en').eq('empresa_id', empresaId),
+    db.from('siguelo_redes_cuentas').select('id, red, externo_id, nombre, negocio_id, activo, responder, negativos, error, revisado_en').eq('empresa_id', empresaId),
     db.from('siguelo_redes_comentarios').select('cuenta_id, accion').eq('empresa_id', empresaId).gte('creado_en', new Date(ahora - 7 * 24 * 3600_000).toISOString()).limit(5000),
   ]);
   const lineasRedes = (cuentasR.error ? [] : cuentasR.data || []).map((k) => {
     const suyos = (comentariosR.data || []).filter((x) => x.cuenta_id === k.id);
     const cuenta = (a: string) => suyos.filter((x) => x.accion === a).length;
     const porAccion = [...new Set(suyos.map((x) => x.accion))].map((a) => `${a} ${cuenta(a)}`).join(', ');
-    return `- ${k.red === 'instagram' ? 'Instagram' : 'Facebook'} "${k.nombre}": ${k.activo ? 'activa' : 'APAGADA'}; la IA responde comentarios: ${k.responder ? 'sí' : 'no'}; negativos: ${k.negativos}; negocio: ${k.negocio_id ? nombreNegocio.get(k.negocio_id) ?? '?' : 'ninguno'}; última revisión: ${k.revisado_en ? fecha(k.revisado_en) : 'nunca'}${k.error ? `; ERROR: ${recortar(k.error, 150)}` : ''}; comentarios en 7 días: ${suyos.length}${porAccion ? ` (${porAccion})` : ''}`;
+    return `- ${k.red === 'instagram' ? 'Instagram' : 'Facebook'} "${k.nombre}": ${k.activo ? 'activa' : 'APAGADA'}; la IA responde comentarios: ${k.responder ? 'sí' : 'no'}; negativos: ${k.negativos}; negocio: ${k.negocio_id ? nombreNegocio.get(k.negocio_id) ?? '?' : 'ninguno'}; última revisión: ${k.revisado_en ? fecha(k.revisado_en) : 'nunca'}${k.error ? `; ERROR: ${recortar(k.error, 150)}` : ''}; comentarios en 7 días: ${suyos.length}${porAccion ? ` (${porAccion})` : ''}${ultimaLectura(k.externo_id) ? `; última lectura: ${ultimaLectura(k.externo_id)}` : ''}`;
   });
   const texto = `ESTADO ACTUAL (${fecha(new Date(ahora).toISOString())}, zona ${c.zona}):
 
