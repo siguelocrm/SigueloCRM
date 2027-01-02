@@ -128,27 +128,54 @@ function avisarAnuncios(cuentaId: string, mensaje: string): void {
   console.warn(`Redes: no se pudieron leer los comentarios de los anuncios de ${cuentaId} (¿falta volver a conectar con los permisos de anuncios?): ${mensaje}`);
 }
 
+const POR_PAGINA = 25;
+const PAGINAS_ANUNCIOS = 4; // hasta 100 anuncios por página de Facebook
+
+// Las publicaciones de los anuncios, con sus comentarios. Los anuncios hechos en el Administrador de anuncios
+// solo vienen con "include_inline_create" (Meta no los manda si no se pide), y uno de hace meses puede seguir
+// recibiendo comentarios: por eso se leen varias hojas y no solo los últimos.
+async function publicacionesDeAnuncios(cuentaId: string, campos: string, token: string, secreto?: string): Promise<any[]> {
+  const todas: any[] = [];
+  let despues = '';
+  for (let i = 0; i < PAGINAS_ANUNCIOS; i++) {
+    const params: Record<string, string | number | boolean> = { fields: campos, limit: POR_PAGINA, include_inline_create: true };
+    if (despues) params.after = despues;
+    let d: any;
+    try {
+      d = await graph('GET', `/${cuentaId}/ads_posts`, params, token, secreto);
+    } catch (err) {
+      if (!i) throw err; // sin la primera hoja no hay nada: falta el permiso
+      console.warn(`Redes: no se pudo leer la hoja ${i + 1} de los anuncios de ${cuentaId}: ${(err as Error).message}`);
+      break;
+    }
+    todas.push(...(d.data || []));
+    despues = d.paging?.next ? String(d.paging?.cursors?.after || '') : '';
+    if (!despues) break;
+  }
+  return todas;
+}
+
 // Los comentarios de las últimas publicaciones y de los anuncios (los más nuevos primero).
 export async function comentarios(red: RedSocial, cuentaId: string, token: string, secreto?: string): Promise<ComentarioMeta[]> {
   const lista: ComentarioMeta[] = [];
   if (red === 'facebook') {
     const campos = 'id,message,created_time,comments.filter(stream).order(reverse_chronological).limit(25){id,message,created_time,from{id,name},parent{id}}';
-    const d = await graph('GET', `/${cuentaId}/feed`, { fields: campos, limit: 10 }, token, secreto);
+    const d = await graph('GET', `/${cuentaId}/feed`, { fields: campos, limit: POR_PAGINA }, token, secreto);
     // Los anuncios suelen ser publicaciones que no salen en la página: sus comentarios están en "ads_posts".
     // Pide los permisos de anuncios (si la cuenta se conectó antes, hay que volver a conectarla); sin ellos, solo la página.
-    const deAnuncios = await graph('GET', `/${cuentaId}/ads_posts`, { fields: campos, limit: 10 }, token, secreto).catch((err: Error) => {
+    const deAnuncios = await publicacionesDeAnuncios(cuentaId, campos, token, secreto).catch((err: Error) => {
       avisarAnuncios(cuentaId, err.message);
       return null;
     });
     if (deAnuncios) sinAnuncios.delete(cuentaId);
     const vistos = new Set<string>();
-    const posts = [...(d.data || []), ...(deAnuncios?.data || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
+    const posts = [...(d.data || []), ...(deAnuncios || [])].filter((p: { id: string }) => !vistos.has(p.id) && vistos.add(p.id));
     for (const post of posts) {
       for (const c of post.comments?.data || []) {
         lista.push({
           externo_id: c.id,
           publicacion_id: post.id,
-          publicacion: String(post.message || '').slice(0, 500),
+          publicacion: String(post.message || '').slice(0, 2000),
           autor: c.from?.name || 'Alguien',
           autor_id: c.from?.id ?? null,
           texto: String(c.message || ''),

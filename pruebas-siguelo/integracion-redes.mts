@@ -28,6 +28,8 @@ const meta = {
   fb: [] as Comentario[],
   ig: [] as Comentario[],
   anuncio: [] as Comentario[], // comentarios de un anuncio (no sale en la página: ads_posts)
+  viejo: [] as Comentario[], // comentarios de un anuncio de hace meses (segunda hoja)
+  textoViejo: '',
   respuestas: [] as { id: string; texto: string }[],
   ocultos: [] as string[],
   borrados: [] as string[],
@@ -53,7 +55,10 @@ globalThis.fetch = (async (url: string, init: any = {}) => {
     if (metodo === 'GET' && ruta === '/pg1/feed') return resp({ data: [{ id: 'pg1_post1', message: 'Inscripciones abiertas: curso de ajedrez', created_time: iso(reloj.ahora - 5 * HORA), comments: { data: meta.fb.map(fbComentario) } }] });
     if (metodo === 'GET' && ruta === '/pg1/ads_posts') {
       if (!meta.anuncio.length) return resp({ error: { message: '(#200) Requires pages_manage_ads permission', code: 200 } }, 403);
-      return resp({ data: [{ id: 'pg1_anuncio', message: 'Cursos de vacaciones (anuncio)', created_time: iso(reloj.ahora - 3 * HORA), comments: { data: meta.anuncio.map(fbComentario) } }] });
+      // Como Meta: los anuncios del Administrador de anuncios solo vienen si se piden.
+      if (p.get('include_inline_create') !== 'true') return resp({ data: [] });
+      if (!p.get('after')) return resp({ data: [{ id: 'pg1_anuncio', message: 'Cursos de vacaciones (anuncio)', created_time: iso(reloj.ahora - 3 * HORA), comments: { data: meta.anuncio.map(fbComentario) } }], paging: { next: 'https://x', cursors: { after: 'H2' } } });
+      return resp({ data: [{ id: 'pg1_viejo', message: meta.textoViejo, created_time: iso(reloj.ahora - 900 * HORA), comments: { data: meta.viejo.map(fbComentario) } }] });
     }
     if (metodo === 'GET' && ruta === '/ig1/media') {
       const raiz = meta.ig.filter((k) => !k.padre);
@@ -232,6 +237,57 @@ paso('si Facebook quita el permiso, la cuenta muestra que hay que volver a conec
   assert.match(f.publicacion, /anuncio/);
   assert.equal((await uno(`select error from siguelo_redes_cuentas where id = $1`, [fb])).error, null, 'con el permiso, el aviso se va');
   paso('también lee los comentarios de los anuncios (publicaciones que no salen en la página); sin el permiso, sigue con la página y la cuenta avisa que hay que volver a conectar');
+}
+
+// ---------- Anuncios viejos, de otra sucursal, y lo que ya respondió una persona ----------
+{
+  const L2 = (await uno(`insert into lineas_whatsapp (empresa_id, nombre, numero, estado) values ($1, 'El Alto', '59172222222', 'activo') returning id`, [empresa])).id;
+  const alto = (await uno(`insert into siguelo_negocios (empresa_id, nombre, sucursal, direccion, zonas, info_ia) values ($1, 'Club El Alto', 'El Alto', 'Av. 16 de Julio entre Nisthaus y Fournier, primer piso', 'El Alto de La Paz', 'FICHA-DEL-ALTO') returning id`, [empresa])).id;
+  await pg.query(`insert into siguelo_lineas (linea_id, empresa_id, negocio_id) values ($1, $2, $3)`, [L2, empresa, alto]);
+  meta.textoViejo = '🎉 Cursos vacacionales 2x250 Bs en El Alto';
+  const t = reloj.ahora;
+  meta.viejo.push(
+    { id: 'v1', texto: 'Dirección por favor', autor: 'Hugo', autor_id: 'u20', t },
+    { id: 'v2', texto: '¿Precio?', autor: 'Inés', autor_id: 'u21', t },
+    { id: 'v2r', texto: 'Hola Inés, son Bs 250', autor: 'Club Infinity Quillacollo', autor_id: 'pg1', t: t + 10 * MIN, padre: 'v2' },
+    { id: 'v3', texto: '¿Hay cupo?', autor: 'Juan', autor_id: 'u22', t },
+    { id: 'v3r', texto: 'Te envié el link al privado', autor: 'Club Infinity Quillacollo', autor_id: 'pg1', t: t + 2000, padre: 'v3' },
+    { id: 'v4', texto: 'Info de hace días', autor: 'Karla', autor_id: 'u23', t: t - 4 * 24 * HORA },
+  );
+  await pg.query(`update siguelo_redes_cuentas set revisado_hasta = $2 where id = $1`, [fb, iso(t - 30 * 24 * HORA)]);
+  const antes = prompts.length;
+  decidir = () => ({ tipo: 'pregunta', accion: 'responder', respuesta: '¡Hola! Te esperamos 😊' });
+  avanzar(11 * MIN);
+  await vuelta();
+  const pv = prompts.slice(antes).find((x) => x.usuario.includes('Dirección por favor'));
+  assert.ok(pv, 'lee el anuncio de la segunda hoja');
+  assert.match(pv!.sistema, /FICHA-DEL-ALTO/, 'usa la ficha de la sucursal del anuncio');
+  assert.match(pv!.sistema, /WhatsApp del negocio: https:\/\/wa\.me\/59172222222/, 'y su WhatsApp');
+  assert.match(pv!.sistema, /OTRAS SUCURSALES[\s\S]*- Club Quillacollo · https:\/\/wa\.me\/59171111111/, 'conoce las otras sucursales');
+  assert.ok(await fila('v1'));
+  assert.equal(await fila('v2'), undefined, 'si ya respondió una persona, no responde otra vez');
+  assert.ok(await fila('v3'), 'la respuesta automática de Facebook no cuenta como atendido');
+  assert.equal(await fila('v4'), undefined, 'lo de hace más de 3 días no se responde solo');
+  paso('lee los anuncios viejos y responde con la ficha y el WhatsApp de la sucursal del anuncio; no repite lo que ya respondió una persona');
+
+  const { negocioDePublicacion } = await import(R + 'redes/redes.ts');
+  const reales = [
+    { id: 'q', nombre: 'Club Infinity Chess Quillacollo', sucursal: 'Quillacollo', direccion: 'plaza principal de quillacollo acera este primer piso', zonas: 'quillacollo, Colcapirhua, vinto, marquina, etc.' },
+    { id: 'c', nombre: 'Club Infinity Chess Cercado', sucursal: 'Cercado', direccion: 'Av. Oquendo, esquina Bolivar, Edificio Joya, primer piso', zonas: 'Cercado Cochabamba' },
+    { id: 'a', nombre: 'Club Infinity Chess El Alto', sucursal: 'El Alto', direccion: 'Av. 16 de Julio entre Nisthaus y Fournier, edificio Fortaleza (EXCOOPERATIVA), primer piso', zonas: 'El Alto de La Paz' },
+    { id: 'o', nombre: 'Club de Ajedrez Infinity Chess Online', sucursal: 'Bolivia', direccion: 'Plaza Principal de Quillacollo, acera este primer piso', zonas: 'Bolivia' },
+    { id: 'z', nombre: 'Club Infinity Chess Zona Sur', sucursal: 'Zona Sur de La Paz', direccion: 'Estamos en la 20 de Calacoto esquina Ballivian edif Montecarlo piso 1', zonas: 'Zona Sur de La Paz' },
+    { id: 'm', nombre: 'Club Infinity Chess Miraflores', sucursal: 'Miraflores', direccion: 'Nos encontramos en la zona de Miraflores, sobre la calle Claudio Pinilla', zonas: 'La Paz, Miraflores' },
+  ];
+  const de = (texto: string) => negocioDePublicacion(reales as never, texto)?.id ?? null;
+  assert.equal(de('En Infinity Chess Quillacollo pueden aprender ajedrez 📍 Plaza Principal de Quillacollo, al lado del C.C. Monroy Gamboa'), 'q');
+  assert.equal(de('Papás de Quillacollo 👋 Estas vacaciones pueden ser mucho más'), 'q');
+  assert.equal(de('Cursos vacacionales para niños en Cochabamba 📍 Av. Oquendo esq. Bolívar, Edificio La Joya (mezzanine)'), 'c');
+  assert.equal(de('🎉 Cursos vacacionales 2x250 Bs en El Alto 📍 Av. 16 de Julio entre Nistaus y Fournier'), 'a');
+  assert.equal(de('¡Infinity Chess está en Miraflores, a pasos del Estadio Hernando Siles! Miraflores, La Paz'), 'm');
+  assert.equal(de('Infinity Chess Zona Sur 📍 Calle 20 de Calacoto, La Paz'), 'z');
+  assert.equal(de('Clase gratuita de ajedrez por YouTube, sábado 9 de enero'), null, 'sin sucursal: el negocio de la cuenta');
+  paso('reconoce la sucursal en los textos reales de los anuncios');
 }
 
 {

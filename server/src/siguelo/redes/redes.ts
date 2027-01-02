@@ -4,7 +4,7 @@ import { registrar } from '../registro.js';
 import { llamar } from '../ia/config.js';
 import { describirEstilo } from '../ia/contexto.js';
 import { datosClubParaIA } from '../club/club.js';
-import { negociosDeEmpresa, numerosDeAvisos, telefonoAvisosDe } from '../negocios.js';
+import { lineaDeNegocio, negociosDeEmpresa, otrosNegocios, numerosDeAvisos, telefonoAvisosDe } from '../negocios.js';
 import { datosAulaParaIA } from '../aula/aula.js';
 import { borrar, comentarios, ocultar, problemaAnuncios, responder, type AppMeta, type ComentarioMeta } from './meta.js';
 import type { ComentarioRedRow, CuentaRedRow, IaRow, NegocioRow } from '../tipos.js';
@@ -22,6 +22,8 @@ type Config = { ia: IaRow; clave: string; zona: string };
 const CADA_MS = 3 * MIN;
 const MAX_POR_VUELTA = 10; // comentarios nuevos que se leen con la IA por cuenta y vuelta
 const ESPERA_RESPALDO_MS = 6 * HORA; // si no respondes, se publica la respuesta que lleva a tu WhatsApp
+const VIEJO_MS = 3 * 24 * HORA; // un comentario más viejo ya no se responde solo
+const AUTOMATICA_MS = MIN; // una respuesta de la página en menos de esto es de una automatización de Facebook
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() || 0 : 0);
 const digitos = (t: string | null | undefined) => String(t || '').replace(/\D/g, '');
 const azar = (min: number, max: number) => min + Math.random() * (max - min);
@@ -50,6 +52,50 @@ async function negocioDe(cuenta: CuentaRedRow): Promise<NegocioRow | null> {
   return data;
 }
 
+// Una misma página puede tener anuncios de varias sucursales: la respuesta tiene que salir con la ficha y el
+// WhatsApp de la sucursal del anuncio. Se reconoce por lo que dice la publicación (sucursal, calle o zonas);
+// si no nombra ninguna, o nombra varias por igual, queda el negocio de la cuenta.
+const simple = (t: string | null | undefined) => ` ${String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
+export function negocioDePublicacion(negocios: NegocioRow[], publicacion: string): NegocioRow | null {
+  const texto = simple(publicacion);
+  const nombra = (frase: string) => frase.trim().length >= 4 && texto.includes(frase);
+  // De lo más seguro a lo menos: el nombre de la sucursal (o lo propio del nombre del negocio), su calle y las zonas.
+  const propio = (n: NegocioRow) => simple(simple(n.nombre).split(' ').filter((p) => !['club', 'infinity', 'chess', 'de', 'ajedrez'].includes(p)).join(' '));
+  const pistas: ((n: NegocioRow) => string[])[] = [
+    (n) => [simple(n.sucursal), propio(n)],
+    (n) => [simple(String(n.direccion || '').split(',')[0])],
+    (n) => String(n.zonas || '').split(',').map(simple),
+  ];
+  for (const de of pistas) {
+    const hallados = negocios.filter((n) => de(n).some(nombra));
+    if (hallados.length === 1) return hallados[0];
+    if (hallados.length > 1) return null;
+  }
+  return null;
+}
+
+// La cuenta como la ve este comentario: con el negocio (y el WhatsApp) de la sucursal de la publicación.
+async function cuentaPara(cuenta: CuentaRedRow, publicacion: string | null): Promise<CuentaRedRow> {
+  const n = negocioDePublicacion(await negociosDeEmpresa(cuenta.empresa_id), publicacion || '');
+  return n && n.id !== cuenta.negocio_id ? { ...cuenta, negocio_id: n.id, whatsapp: '' } : cuenta;
+}
+
+// Las demás sucursales, para quien pregunta por otra zona.
+async function otrasSucursales(cuenta: CuentaRedRow): Promise<string> {
+  if (!cuenta.negocio_id) return '';
+  const otros = await otrosNegocios(cuenta.empresa_id, cuenta.negocio_id);
+  const filas = await Promise.all(
+    otros.map(async (n) => {
+      const linea = await lineaDeNegocio(n.id);
+      const { data } = linea ? await db.from('lineas_whatsapp').select('numero').eq('id', linea).maybeSingle() : { data: null };
+      const w = comoWhatsapp(cuenta.red, digitos(data?.numero));
+      return `- ${[n.nombre, n.direccion, w].filter(Boolean).join(' · ')}`;
+    }),
+  );
+  return filas.join('\n');
+}
+
 // El WhatsApp al que se lleva a la gente: el de la cuenta o el del número del negocio.
 async function whatsappDe(cuenta: CuentaRedRow): Promise<string> {
   if (digitos(cuenta.whatsapp).length >= 7) return digitos(cuenta.whatsapp);
@@ -64,12 +110,13 @@ const comoWhatsapp = (red: CuentaRedRow['red'], numero: string) =>
   !numero ? '' : red === 'facebook' ? `https://wa.me/${numero}` : `${numero.startsWith('591') && numero.length === 11 ? numero.slice(3) : numero} (WhatsApp)`;
 
 async function decidir(c: Config, cuenta: CuentaRedRow, negocio: NegocioRow | null, k: ComentarioMeta, padre: string | null): Promise<Decision | { error: string }> {
-  const [aprendido, clubEnVivo, aula, { data: recientes }, numero] = await Promise.all([
+  const [aprendido, clubEnVivo, aula, { data: recientes }, numero, otras] = await Promise.all([
     aprendidoDe(c.ia.empresa_id, negocio?.id ?? null),
     datosClubParaIA(c.ia.empresa_id, negocio?.club_sucursal_id, fechaDe(Date.now(), c.zona)),
     datosAulaParaIA(c.ia.empresa_id, negocio?.id ?? null),
     db.from('siguelo_redes_comentarios').select('respuesta').eq('cuenta_id', cuenta.id).eq('accion', 'respondido').order('respondido_en', { ascending: false }).limit(8),
     whatsappDe(cuenta),
+    otrasSucursales(cuenta),
   ]);
   const club = [clubEnVivo, aula].filter(Boolean).join('\n\n');
   const whatsapp = comoWhatsapp(cuenta.red, numero);
@@ -87,7 +134,7 @@ ${ficha}
 """
 ${club ? `\nHORARIOS, CUPOS Y PRECIOS EN VIVO:\n"""\n${club}\n"""\n` : ''}${aprendido.length ? `\nRESPUESTAS QUE YA DIO EL DUEÑO (úsalas si encajan):\n${textoAprendido(aprendido)}\n` : ''}
 WhatsApp del negocio: ${whatsapp || '(no hay)'}
-
+${otras ? `\nOTRAS SUCURSALES (solo si pregunta por otra zona o dice que esta le queda lejos; de ellas solo das la dirección y el WhatsApp):\n${otras}\n` : ''}
 Devuelve: {"tipo": ${TIPOS_COMENTARIO.map((t) => `"${t}"`).join(' | ')}, "accion": "responder" | "ocultar" | "ignorar" | "preguntar", "respuesta": "texto del comentario de respuesta, o \\"\\"", "respaldo": "solo si accion es preguntar: respuesta corta que lo lleva al WhatsApp sin dar el dato", "motivo": "una frase para el dueño"}
 
 Reglas:
@@ -179,21 +226,29 @@ async function revisarCuenta(x: Vuelta, cuenta: CuentaRedRow): Promise<void> {
   });
   const desde = ms(cuenta.revisado_hasta);
   const propios = new Set([cuenta.externo_id, cuenta.usuario ? `@${cuenta.usuario}` : '']);
-  const candidatos = lista.filter((k) => ms(k.publicado_en) > desde && k.texto.trim() && !propios.has(k.autor_id ?? '') && !propios.has(k.autor));
+  const esPropio = (k: ComentarioMeta) => propios.has(k.autor_id ?? '') || propios.has(k.autor);
+  // Lo que ya respondió una persona del equipo desde Facebook no se responde otra vez. Las respuestas al
+  // instante son de una automatización (un texto igual para todos): esas no cuentan.
+  const fechaComentario = new Map(lista.map((k) => [k.externo_id, ms(k.publicado_en)] as const));
+  const atendidos = new Set(
+    lista.filter((k) => k.respuesta_a && esPropio(k) && ms(k.publicado_en) - (fechaComentario.get(k.respuesta_a) ?? 0) > AUTOMATICA_MS).map((k) => k.respuesta_a!),
+  );
+  const limite = Math.max(desde, Date.now() - VIEJO_MS);
+  const candidatos = lista.filter((k) => ms(k.publicado_en) > limite && k.texto.trim() && !esPropio(k) && !atendidos.has(k.externo_id));
   if (!candidatos.length) return;
   const { data: vistos } = await db.from('siguelo_redes_comentarios').select('externo_id').eq('cuenta_id', cuenta.id).in('externo_id', candidatos.map((k) => k.externo_id));
   const ya = new Set((vistos || []).map((v) => v.externo_id));
   const nuevos = candidatos.filter((k) => !ya.has(k.externo_id)).sort((a, b) => ms(a.publicado_en) - ms(b.publicado_en)).slice(0, MAX_POR_VUELTA);
   if (!nuevos.length) return;
-  const negocio = await negocioDe(cuenta);
   const textoDe = new Map(lista.map((k) => [k.externo_id, k.texto] as const));
   for (const k of nuevos) {
-    const d = await decidir(c, cuenta, negocio, k, k.respuesta_a ? textoDe.get(k.respuesta_a) ?? null : null);
+    const suya = await cuentaPara(cuenta, k.publicacion);
+    const d = await decidir(c, suya, await negocioDe(suya), k, k.respuesta_a ? textoDe.get(k.respuesta_a) ?? null : null);
     if ('error' in d) {
       await registrar(c.ia.empresa_id, null, 'ia_error', `Redes: no se pudo leer un comentario de ${cuenta.nombre}: ${d.error}`);
       return; // se reintenta en la próxima vuelta
     }
-    await aplicar(x, cuenta, k, d, token);
+    await aplicar(x, suya, k, d, token);
   }
 }
 
@@ -203,7 +258,7 @@ async function guardar(cuenta: CuentaRedRow, k: ComentarioMeta, cambios: Partial
     cuenta_id: cuenta.id,
     externo_id: k.externo_id,
     publicacion_id: k.publicacion_id,
-    publicacion: recortar(k.publicacion, 300),
+    publicacion: recortar(k.publicacion, 2000),
     autor: k.autor,
     texto: recortar(k.texto, 2000),
     publicado_en: k.publicado_en,
@@ -292,8 +347,9 @@ async function publicarPendientes(x: Vuelta): Promise<void> {
 export async function responderComoDueno(c: Config, app: AppMeta, comentarioId: string, respuestaDueno: string): Promise<{ ok: true; texto: string } | { ok: false; mensaje: string }> {
   const { data: fila } = await db.from('siguelo_redes_comentarios').select('*').eq('id', comentarioId).eq('empresa_id', c.ia.empresa_id).maybeSingle();
   if (!fila) return { ok: false, mensaje: 'No encontré ese comentario.' };
-  const { data: cuenta } = await db.from('siguelo_redes_cuentas').select('*').eq('id', fila.cuenta_id).maybeSingle();
-  if (!cuenta) return { ok: false, mensaje: 'La cuenta ya no está conectada.' };
+  const { data: conectada } = await db.from('siguelo_redes_cuentas').select('*').eq('id', fila.cuenta_id).maybeSingle();
+  if (!conectada) return { ok: false, mensaje: 'La cuenta ya no está conectada.' };
+  const cuenta = await cuentaPara(conectada, fila.publicacion);
   const numero = await whatsappDe(cuenta);
   const r = await llamar(c, [
     {
@@ -357,9 +413,9 @@ async function leerRespuestasDueno(x: Vuelta): Promise<void> {
     }
     if (fila && respuesta) {
       const r = await responderComoDueno(c, x.app, fila.id, respuesta);
-      const { data: f } = await db.from('siguelo_redes_comentarios').select('autor, codigo, cuenta_id').eq('id', fila.id).maybeSingle();
+      const { data: f } = await db.from('siguelo_redes_comentarios').select('autor, codigo, cuenta_id, publicacion').eq('id', fila.id).maybeSingle();
       const { data: cuenta } = f ? await db.from('siguelo_redes_cuentas').select('*').eq('id', f.cuenta_id).maybeSingle() : { data: null };
-      if (cuenta) await avisar(c, cuenta, r.ok ? `✅ R${f!.codigo}: le respondí a ${f!.autor}: "${recortar(r.texto, 160)}". Lo aprendí para la próxima.` : `⚠️ R${f!.codigo}: no pude publicar la respuesta (${r.mensaje}).`);
+      if (cuenta) await avisar(c, await cuentaPara(cuenta, f!.publicacion), r.ok ? `✅ R${f!.codigo}: le respondí a ${f!.autor}: "${recortar(r.texto, 160)}". Lo aprendí para la próxima.` : `⚠️ R${f!.codigo}: no pude publicar la respuesta (${r.mensaje}).`);
     }
   }
   await db.from('siguelo_meta_info').update({ leido_dueno: mensajes[mensajes.length - 1].creado_en }).eq('empresa_id', c.ia.empresa_id);
